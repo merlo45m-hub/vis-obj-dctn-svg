@@ -1,0 +1,156 @@
+# Model configurations for vis-obj-dctn-svg
+# All models run locally, optimized for edge/phone deployment
+
+models:
+  # ============================================================
+  # CORE PIPELINE MODELS
+  # ============================================================
+
+  # Object Detection - YOLOv10n (nano, 6MB, ONNX)
+  detector:
+    name: "yolov10n"
+    type: "detection"
+    framework: "onnxruntime"
+    path: "models/yolov10n.onnx"
+    input_size: [640, 640]
+    confidence_threshold: 0.25
+    iou_threshold: 0.45
+    classes: 80  # COCO classes
+    device: "cpu"  # cpu, cuda, coreml
+    download_url: "https://github.com/THU-MIG/yolov10/releases/download/v1.1/yolov10n.onnx"
+
+  # SVG Generation - Ensemble of two ~0.5B models
+  svg_generators:
+    - name: "ultimate_svg_metal"
+      type: "svg_generation"
+      framework: "gguf"
+      path: "models/ultimate-svg-metal-0.5b.Q4_K_M.gguf"
+      context_length: 4096
+      temperature: 0.7
+      top_p: 0.9
+      device: "cpu"
+      # Source: Ultimate SVG Metal .5b (Hugging Face)
+
+    - name: "ernie_unlimited_svg"
+      type: "svg_generation"
+      framework: "gguf"
+      path: "models/ernie-unlimited-svg-0.5b.Q4_K_M.gguf"
+      context_length: 4096
+      temperature: 0.7
+      top_p: 0.9
+      device: "cpu"
+      # Source: ERNIE Unlimited SVG .5b (Hugging Face)
+
+  # 2D to 3D - TripoSR (0.5B, fast single-image reconstruction)
+  to3d:
+    name: "triposr"
+    type: "reconstruction"
+    framework: "pytorch"
+    path: "models/triposr"
+    config_path: "models/triposr/config.yaml"
+    checkpoint: "models/triposr/model.ckpt"
+    image_size: 256
+    render_size: 256
+    num_views: 4
+    device: "cpu"
+    # Source: VA3C/TripoSR (Hugging Face)
+
+  # ============================================================
+  # ORCHESTRATION & REASONING
+  # ============================================================
+
+  orchestrator:
+    name: "inkling-2-mini-pi-adapted"
+    type: "llm"
+    framework: "gguf"
+    path: "models/inkling-2-mini-pi-adapted.Q4_K_M.gguf"
+    context_length: 8192
+    temperature: 0.3
+    top_p: 0.95
+    device: "cpu"
+    tools: true
+    # Source: harness-hub/Inkling-2-Mini-pi-adapted-GGUF
+
+  # ============================================================
+  # MEMORY / RAG LAYER
+  # ============================================================
+
+  embedder:
+    name: "qwen3-embedding-0.6b"
+    type: "embedding"
+    framework: "onnxruntime"
+    path: "models/qwen3-embedding-0.6b.onnx"
+    dimension: 1024
+    max_length: 512
+    device: "cpu"
+    # Source: Qwen/Qwen3-Embedding-0.6B
+
+  reranker:
+    name: "nemotron-3.5-rerank-1b"
+    type: "reranker"
+    framework: "onnxruntime"
+    path: "models/nemotron-3.5-rerank-1b.onnx"
+    max_length: 512
+    device: "cpu"
+    # Source: NVIDIA/Nemotron-3.5-Rerank
+
+  parser:
+    name: "nemotron-3.5-parse"
+    type: "parser"
+    framework: "gguf"
+    path: "models/nemotron-3.5-parse.Q4_K_M.gguf"
+    context_length: 4096
+    temperature: 0.1
+    device: "cpu"
+    # Source: NVIDIA/Nemotron-3.5-Parse
+
+  # ============================================================
+  # AUDIO LAYER (Optional - Voice UI)
+  # ============================================================
+
+  tts:
+    name: "moss-tts-nano"
+    type: "tts"
+    framework: "onnxruntime"
+    path: "models/moss-tts-nano.onnx"
+    sample_rate: 24000
+    languages: ["en"]
+    device: "cpu"
+    # Source: ayeeyokoris/MOSS-TTS-Nano-100M-SO-EN-HD
+
+  asr:
+    name: "gigaam-v4"
+    type: "asr"
+    framework: "onnxruntime"
+    path: "models/gigaam-v4.onnx"
+    sample_rate: 16000
+    languages: ["en", "ru"]
+    device: "cpu"
+    # Source: ai-sage/GigaAM-v4
+
+  audio_understanding:
+    name: "qwen-audio-tiny"
+    type: "audio_understanding"
+    framework: "gguf"
+    path: "models/qwen-audio-3.1-tiny.Q4_K_M.gguf"
+    context_length: 2048
+    device: "cpu"
+    # Source: FunAudioLLM/Qwen-Audio-3.1-Jev-Tiny-Speech-Commands
+
+# ============================================================
+# MODEL DOWNLOAD PRIORITIES
+# ============================================================
+download_priority:
+  critical:
+    - "detector"
+    - "to3d"
+    - "orchestrator"
+    - "embedder"
+  high:
+    - "svg_generators"
+    - "reranker"
+    - "parser"
+  optional:
+    - "tts"
+    - "asr"
+    - "audio_understanding"

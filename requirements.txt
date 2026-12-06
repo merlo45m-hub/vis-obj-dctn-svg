@@ -1,0 +1,42 @@
+# Core dependencies
+numpy>=1.24.0
+opencv-python-headless>=4.8.0
+Pillow>=10.0.0
+PyYAML>=6.0.1
+
+# ONNX Runtime for detector, embedder, reranker, TTS, ASR
+onnxruntime>=1.16.0
+
+# llama.cpp for GGUF models (orchestrator, SVG generators, parser, audio understanding)
+llama-cpp-python>=0.2.70
+
+# ChromaDB for vector memory
+chromadb>=0.4.22
+
+# Audio processing
+soundfile>=0.12.1
+librosa>=0.10.1
+
+# 3D mesh handling
+trimesh>=4.0.0
+
+# Optional: SVG to PNG conversion
+cairosvg>=2.7.0
+
+# Web framework (for API)
+fastapi>=0.104.0
+uvicorn>=0.24.0
+websockets>=12.0
+
+# CLI
+rich>=13.0.0
+typer>=0.9.0
+
+# Testing
+pytest>=7.4.0
+pytest-asyncio>=0.21.0
+
+# Development
+black>=23.0.0
+ruff>=0.1.0
+mypy>=1.6.0

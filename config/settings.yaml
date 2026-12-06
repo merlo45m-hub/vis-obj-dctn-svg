@@ -1,0 +1,58 @@
+# General settings for vis-obj-dctn-svg
+
+project:
+  name: "vis-obj-dctn-svg"
+  version: "0.1.0"
+  description: "Local-only object detection, SVG generation, 2D→3D conversion with orchestration"
+
+# Runtime settings
+runtime:
+  device: "cpu"  # cpu, cuda, metal, coreml
+  num_threads: 4
+  memory_limit_gb: 2.0
+  cache_dir: "cache"
+  temp_dir: "tmp"
+
+# Pipeline settings
+pipeline:
+  # Detection → SVG → 3D flow
+  default_confidence: 0.3
+  max_detections: 10
+  svg_ensemble_voting: "weighted"  # weighted, majority, best_quality
+  svg_quality_threshold: 0.6
+  enable_3d: true
+  enable_memory: true
+  enable_audio: false  # Set true to enable voice UI
+
+# Memory / RAG settings
+memory:
+  vector_db_path: "data/vector_db"
+  max_memories: 10000
+  embedding_batch_size: 32
+  rerank_top_k: 10
+  retrieval_top_k: 5
+  similarity_threshold: 0.7
+
+# API / Interface settings
+interface:
+  host: "0.0.0.0"
+  port: 8080
+  websocket_port: 8081
+  enable_web_ui: true
+  enable_websocket: true
+  cors_origins: ["*"]
+
+# Logging
+logging:
+  level: "INFO"
+  format: "json"
+  file: "logs/vis-obj-dctn-svg.log"
+  max_size_mb: 100
+  backup_count: 5
+
+# Model management
+models:
+  auto_download: true
+  verify_checksums: true
+  quantization: "Q4_K_M"  # Default quantization for GGUF models
+  prefer_onnx: true  # Prefer ONNX over PyTorch for speed

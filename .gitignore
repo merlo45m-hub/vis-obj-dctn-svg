@@ -1,0 +1,47 @@
+# Models
+models/
+*.onnx
+*.gguf
+*.ckpt
+*.bin
+*.safetensors
+
+# Data
+data/
+*.db
+*.sqlite
+chroma_db/
+
+# Output
+output/
+*.svg
+*.glb
+*.obj
+*.ply
+*.wav
+*.mp3
+
+# Cache
+cache/
+tmp/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment
+.env
+.venv/
+venv/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
