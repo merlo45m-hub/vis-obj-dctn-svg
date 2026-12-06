@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 from orchestrator import VisualOrchestrator
-from config.settings import load_config
+from config import load_config
 
 # Configure logging
 logging.basicConfig(

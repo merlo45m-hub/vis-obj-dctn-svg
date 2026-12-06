@@ -47,25 +47,25 @@ MODELS = {
         "url": "https://huggingface.co/Ultimate-SVG-Metal-0.5b-GGUF/resolve/main/ultimate-svg-metal-0.5b.Q4_K_M.gguf",
         "sha256": "placeholder",
         "category": "high",
-        "description": "Ultimate SVG Metal generator",
+        "description": "Ultimate SVG Metal generator (verify HF repo exists)",
     },
     "ernie-unlimited-svg-0.5b.Q4_K_M.gguf": {
         "url": "https://huggingface.co/ERNIE-Unlimited-SVG-0.5b-GGUF/resolve/main/ernie-unlimited-svg-0.5b.Q4_K_M.gguf",
         "sha256": "placeholder",
         "category": "high",
-        "description": "ERNIE Unlimited SVG generator",
+        "description": "ERNIE Unlimited SVG generator (verify HF repo exists)",
     },
     "nemotron-3.5-rerank-1b.onnx": {
         "url": "https://huggingface.co/NVIDIA/Nemotron-3.5-Rerank/resolve/main/onnx/model.onnx",
         "sha256": "placeholder",
         "category": "high",
-        "description": "Nemotron 3.5 Reranker",
+        "description": "Nemotron 3.5 Reranker (verify HF repo exists)",
     },
     "nemotron-3.5-parse.Q4_K_M.gguf": {
         "url": "https://huggingface.co/NVIDIA/Nemotron-3.5-Parse-GGUF/resolve/main/nemotron-3.5-parse.Q4_K_M.gguf",
         "sha256": "placeholder",
         "category": "high",
-        "description": "Nemotron 3.5 Parser",
+        "description": "Nemotron 3.5 Parser (verify HF repo exists)",
     },
 
     # Optional audio models
