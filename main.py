@@ -56,8 +56,12 @@ async def run_pipeline(args):
 async def run_detection(args):
     """Run object detection only."""
     from detection import detect_objects
+    from config import load_config
 
-    result = await detect_objects(args.image, confidence=args.confidence, max_detections=args.max_det)
+    config = load_config(Path(args.config) if args.config else None)
+    det_config = config.get("models", {}).get("detector", {})
+
+    result = await detect_objects(args.image, confidence=args.confidence, max_detections=args.max_det, config=det_config)
 
     if result["success"]:
         print(f"Detected {result['count']} objects:")

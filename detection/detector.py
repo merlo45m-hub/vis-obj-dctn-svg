@@ -40,7 +40,7 @@ class YOLOv10nDetector:
 
     def __init__(self, model_path: str, input_size: Tuple[int, int] = (640, 640),
                  confidence_threshold: float = 0.25, iou_threshold: float = 0.45,
-                 device: str = "cpu"):
+                 device: str = "cpu", classes: int = 80):
         if not ONNX_AVAILABLE:
             raise RuntimeError("onnxruntime not installed. Install with: pip install onnxruntime")
 
@@ -48,6 +48,7 @@ class YOLOv10nDetector:
         self.confidence_threshold = confidence_threshold
         self.iou_threshold = iou_threshold
         self.device = device
+        self.classes = classes
 
         # Load model
         providers = self._get_providers(device)
@@ -93,9 +94,37 @@ class YOLOv10nDetector:
 
     def postprocess(self, outputs: List[np.ndarray], scale: float,
                     pad_left: int, pad_top: int, orig_shape: Tuple[int, int]) -> List[Dict[str, Any]]:
-        """Postprocess YOLOv10n outputs."""
-        # YOLOv10n output format: [batch, num_boxes, 6] where 6 = [x1, y1, x2, y2, conf, class]
-        predictions = outputs[0][0]  # Remove batch dimension
+        """Postprocess YOLOv10n/YOLO11n outputs."""
+        pred = outputs[0]  # [batch, ...]
+
+        # Handle different output formats
+        # YOLOv10: [batch, num_boxes, 6] (already decoded)
+        # YOLOv8/v11: [batch, 84, num_boxes] (4 bbox + 80 classes, raw)
+        if pred.shape[1] == 6 and pred.shape[2] > 6:
+            # YOLOv10 format: [batch, num_boxes, 6]
+            predictions = pred[0]
+        elif pred.shape[1] == 84 or pred.shape[1] == (4 + self.classes):
+            # YOLOv8/v11 format: [batch, 4+num_classes, num_boxes]
+            # Transpose to [batch, num_boxes, 4+num_classes]
+            predictions = pred[0].transpose(1, 0)  # [num_boxes, 84]
+
+            # Decode boxes from cxcywh to xyxy
+            boxes = predictions[:, :4]
+            x_center, y_center, w, h = boxes[:, 0], boxes[:, 1], boxes[:, 2], boxes[:, 3]
+            x1 = x_center - w / 2
+            y1 = y_center - h / 2
+            x2 = x_center + w / 2
+            y2 = y_center + h / 2
+            predictions[:, :4] = np.stack([x1, y1, x2, y2], axis=1)
+
+            # Get class scores and IDs
+            class_scores = predictions[:, 4:]
+            class_ids = np.argmax(class_scores, axis=1)
+            scores = class_scores[np.arange(len(class_ids)), class_ids]
+            predictions = np.column_stack([predictions[:, :4], scores, class_ids])
+        else:
+            logger.warning(f"Unexpected output shape: {pred.shape}")
+            return []
 
         # Filter by confidence
         conf_mask = predictions[:, 4] > self.confidence_threshold
@@ -201,14 +230,14 @@ def _get_detector(config: Optional[Dict] = None) -> YOLOv10nDetector:
     global _detector
     if _detector is None:
         if config:
-            model_path = config.get("path", "models/yolov10n.onnx")
-            input_size = tuple(config.get("input_size", [640, 640]))
+            model_path = config.get("path", "models/yolo11n.onnx")
+            input_size = tuple(config.get("input_size", [480, 640]))
             confidence = config.get("confidence_threshold", 0.25)
             iou = config.get("iou_threshold", 0.45)
             device = config.get("device", "cpu")
         else:
-            model_path = "models/yolov10n.onnx"
-            input_size = (640, 640)
+            model_path = "models/yolo11n.onnx"
+            input_size = (480, 640)
             confidence = 0.25
             iou = 0.45
             device = "cpu"

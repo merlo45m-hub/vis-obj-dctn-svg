@@ -6,30 +6,31 @@ models:
   # CORE PIPELINE MODELS
   # ============================================================
 
-  # Object Detection - YOLOv10n (nano, 6MB, ONNX)
+  # Object Detection - YOLO11n (nano, 10MB, ONNX) - 54.7 mAP COCO
   detector:
-    name: "yolov10n"
+    name: "yolo11n"
     type: "detection"
     framework: "onnxruntime"
-    path: "models/yolov10n.onnx"
-    input_size: [640, 640]
+    path: "models/yolo11n.onnx"
+    input_size: [480, 640]
     confidence_threshold: 0.25
     iou_threshold: 0.45
     classes: 80  # COCO classes
     device: "cpu"  # cpu, cuda, coreml
-    download_url: "https://github.com/THU-MIG/yolov10/releases/download/v1.1/yolov10n.onnx"
+    download_url: "https://huggingface.co/unileon-robotics/YOLO11-ONNX/resolve/main/yolo11n.onnx"
 
   # SVG Generation - Ensemble of two ~0.5B models
   svg_generators:
-    - name: "ultimate_svg_metal"
-      type: "svg_generation"
-      framework: "gguf"
-      path: "models/ultimate-svg-metal-0.5b.Q4_K_M.gguf"
-      context_length: 4096
-      temperature: 0.7
-      top_p: 0.9
-      device: "cpu"
-      # Source: Ultimate SVG Metal .5b (Hugging Face)
+    # NOTE: "Ultimate SVG Metal .5b" not found on HF - commented out
+    # - name: "ultimate_svg_metal"
+    #   type: "svg_generation"
+    #   framework: "gguf"
+    #   path: "models/ultimate-svg-metal-0.5b.Q4_K_M.gguf"
+    #   context_length: 4096
+    #   temperature: 0.7
+    #   top_p: 0.9
+    #   device: "cpu"
+    #   # Source: Ultimate SVG Metal .5b (not found on HF)
 
     - name: "ernie_unlimited_svg"
       type: "svg_generation"
@@ -39,37 +40,35 @@ models:
       temperature: 0.7
       top_p: 0.9
       device: "cpu"
-      # Source: ERNIE Unlimited SVG .5b (Hugging Face)
+      # Source: Xylolabs/Unlimited-SVG-GGUF (ERNIE Unlimited SVG .5b GGUF)
 
-  # 2D to 3D - TripoSR (0.5B, fast single-image reconstruction)
+  # 2D to 3D - TripoSplat ONNX (flow-matching 3D Gaussian Splatting, ~724MB, MIT)
   to3d:
-    name: "triposr"
+    name: "triposplat"
     type: "reconstruction"
-    framework: "pytorch"
-    path: "models/triposr"
-    config_path: "models/triposr/config.yaml"
-    checkpoint: "models/triposr/model.ckpt"
+    framework: "onnxruntime"
+    path: "models/triposplat_onnx/triposplat_flow.onnx"
     image_size: 256
-    render_size: 256
-    num_views: 4
     device: "cpu"
-    # Source: VA3C/TripoSR (Hugging Face)
+    # Source: https://huggingface.co/... (TripoSplat ONNX release Dec 5, 2026)
+    # Note: Flow-matching model, different interface than TripoSR
+    # Requires latent, camera, t, feature1, feature2 inputs
 
   # ============================================================
   # ORCHESTRATION & REASONING
   # ============================================================
 
   orchestrator:
-    name: "inkling-2-mini-pi-adapted"
+    name: "sico-gui-2b"
     type: "llm"
     framework: "gguf"
-    path: "models/inkling-2-mini-pi-adapted.Q4_K_M.gguf"
-    context_length: 8192
+    path: "models/sico-gui-2b.Q4_K_M.gguf"
+    context_length: 65536
     temperature: 0.3
     top_p: 0.95
     device: "cpu"
     tools: true
-    # Source: harness-hub/Inkling-2-Mini-pi-adapted-GGUF
+    # Source: Xylolabs/Sico-GUI-2B-GGUF (Microsoft Sico, 2B params, ~1.2GB Q4_K_M, tool-use optimized)
 
   # ============================================================
   # MEMORY / RAG LAYER
@@ -83,7 +82,7 @@ models:
     dimension: 1024
     max_length: 512
     device: "cpu"
-    # Source: Qwen/Qwen3-Embedding-0.6B
+    # Source: onnx-community/Qwen3-Embedding-0.6B-ONNX (Q4 quantized, ~872MB single file)
 
   reranker:
     name: "nemotron-3.5-rerank-1b"
@@ -92,17 +91,17 @@ models:
     path: "models/nemotron-3.5-rerank-1b.onnx"
     max_length: 512
     device: "cpu"
-    # Source: NVIDIA/Nemotron-3.5-Rerank
+    # Source: nvidia/Nemotron-3.5-Rerank-1B-BF16 (sentence-transformers, need ONNX export)
 
   parser:
     name: "nemotron-3.5-parse"
     type: "parser"
     framework: "gguf"
-    path: "models/nemotron-3.5-parse.Q4_K_M.gguf"
+    path: "models/nemotron-parse-f16.gguf"
     context_length: 4096
     temperature: 0.1
     device: "cpu"
-    # Source: NVIDIA/Nemotron-3.5-Parse
+    # Source: SkyContact/Nemotron-3.5-Parse-GGUF (only f16/q8_0 available on HF)
 
   # ============================================================
   # AUDIO LAYER (Optional - Voice UI)
@@ -116,7 +115,7 @@ models:
     sample_rate: 24000
     languages: ["en"]
     device: "cpu"
-    # Source: ayeeyokoris/MOSS-TTS-Nano-100M-SO-EN-HD
+    # Source: ayeeyokoris/MOSS-TTS-Nano-100M-SO-EN-HD (ONNX)
 
   asr:
     name: "gigaam-v4"
@@ -126,7 +125,7 @@ models:
     sample_rate: 16000
     languages: ["en", "ru"]
     device: "cpu"
-    # Source: ai-sage/GigaAM-v4
+    # Source: ai-sage/GigaAM-v4 (ONNX)
 
   audio_understanding:
     name: "qwen-audio-tiny"
@@ -135,7 +134,7 @@ models:
     path: "models/qwen-audio-3.1-tiny.Q4_K_M.gguf"
     context_length: 2048
     device: "cpu"
-    # Source: FunAudioLLM/Qwen-Audio-3.1-Jev-Tiny-Speech-Commands
+    # Source: FunAudioLLM/Qwen-Audio-3.1-Jev-Tiny-Speech-Commands-GGUF
 
 # ============================================================
 # MODEL DOWNLOAD PRIORITIES
@@ -145,11 +144,11 @@ download_priority:
     - "detector"
     - "to3d"
     - "orchestrator"
-    - "embedder"
   high:
     - "svg_generators"
     - "reranker"
     - "parser"
+    - "embedder"
   optional:
     - "tts"
     - "asr"

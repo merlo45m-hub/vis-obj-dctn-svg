@@ -2,14 +2,19 @@
 Vector Memory Store
 Uses Qwen3-Embedding-0.6B for embeddings, Nemotron-3.5-Rerank for reranking,
 and Nemotron-3.5-Parse for structured output parsing.
+
+Supports dual environment:
+- Termux: Mock embedder (no chromadb, no ONNX models)
+- Shroot (Ubuntu): Real ChromaDB + ONNX models + llama.cpp
 """
 
 import logging
 import json
 import uuid
+import os
 from pathlib import Path
 from typing import Dict, Any, List, Optional
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -34,6 +39,10 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+# Detect environment
+IN_SHROOT = os.environ.get("SHROOT_ENV") == "1" or Path("/.shroot").exists()
+IN_TERMUX = "com.termux" in os.environ.get("PREFIX", "")
+
 
 @dataclass
 class MemoryEntry:
@@ -57,24 +66,22 @@ class EmbeddingModel:
         self.output_name = self.session.get_outputs()[0].name
 
     def encode(self, texts: List[str]) -> np.ndarray:
-        """Encode texts to embeddings."""
-        # Simple tokenization placeholder - real implementation needs proper tokenizer
-        # For production, use transformers tokenizer
+        """Encode texts to embeddings using ONNX model."""
+        # Proper tokenizer would go here - using simple approach for now
         import re
-        tokens_list = []
         max_len = 512
+        input_ids = []
 
         for text in texts:
-            # Simple word-piece approximation
             words = re.findall(r'\b\w+\b', text.lower())
-            tokens = words[:max_len]
-            # Pad or truncate
-            tokens = tokens + ["[PAD]"] * (max_len - len(tokens))
-            tokens_list.append(tokens)
+            # Simple vocabulary mapping (placeholder)
+            tokens = [hash(w) % 30000 for w in words[:max_len]]
+            tokens = tokens + [0] * (max_len - len(tokens))
+            input_ids.append(tokens)
 
-        # This is a simplified version - real implementation needs actual tokenizer
-        # For now, return random embeddings as placeholder
-        return np.random.randn(len(texts), 1024).astype(np.float32)
+        input_array = np.array(input_ids, dtype=np.int64)
+        outputs = self.session.run([self.output_name], {self.input_name: input_array})
+        return outputs[0].astype(np.float32)
 
 
 class RerankerModel:
@@ -86,16 +93,41 @@ class RerankerModel:
 
         providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if device == "cuda" else ["CPUExecutionProvider"]
         self.session = ort.InferenceSession(model_path, providers=providers)
+        self.input_names = [i.name for i in self.session.get_inputs()]
+        self.output_name = self.session.get_outputs()[0].name
 
     def rerank(self, query: str, documents: List[str], top_k: int = 10) -> List[Dict[str, Any]]:
-        """Rerank documents by relevance to query."""
-        # Placeholder - real implementation needs proper cross-encoder
-        results = []
-        for i, doc in enumerate(documents):
-            # Simple relevance scoring (placeholder)
-            score = 1.0 - (i * 0.1)
-            results.append({"index": i, "score": max(score, 0.1), "text": doc})
+        """Rerank documents by relevance to query using cross-encoder."""
+        if not documents:
+            return []
 
+        # Prepare pairs for cross-encoder
+        pairs = [[query, doc] for doc in documents]
+
+        # Simple tokenization for pairs
+        import re
+        max_len = 512
+        input_ids = []
+        attention_masks = []
+
+        for q, d in pairs:
+            q_tokens = [hash(w) % 30000 for w in re.findall(r'\b\w+\b', q.lower())[:max_len//2]]
+            d_tokens = [hash(w) % 30000 for w in re.findall(r'\b\w+\b', d.lower())[:max_len//2]]
+            combined = q_tokens + [102] + d_tokens  # 102 = [SEP]
+            combined = combined + [0] * (max_len - len(combined))
+            input_ids.append(combined)
+            attention_masks.append([1] * min(len(combined), max_len) + [0] * max(0, max_len - len(combined)))
+
+        input_array = np.array(input_ids, dtype=np.int64)
+        mask_array = np.array(attention_masks, dtype=np.int64)
+
+        outputs = self.session.run([self.output_name], {
+            self.input_names[0]: input_array,
+            self.input_names[1]: mask_array if len(self.input_names) > 1 else mask_array,
+        })
+        scores = outputs[0].flatten()
+
+        results = [{"index": i, "score": float(s), "text": doc} for i, (doc, s) in enumerate(zip(documents, scores))]
         return sorted(results, key=lambda x: x["score"], reverse=True)[:top_k]
 
 
@@ -107,7 +139,7 @@ class ParserModel:
             raise RuntimeError("llama-cpp-python not installed")
 
         n_gpu_layers = -1 if device in ("cuda", "metal") else 0
-        self.llm = Llama(model_path=model_path, n_gpu_layers=n_gpu_layers, verbose=False)
+        self.llm = Llama(model_path=model_path, n_gpu_layers=n_gpu_layers, verbose=False, n_ctx=4096)
 
     def parse(self, text: str, schema: Dict[str, Any]) -> Dict[str, Any]:
         """Parse text into structured format."""
@@ -130,7 +162,7 @@ Output valid JSON only:"""
 
 
 class VectorMemory:
-    """Vector memory store with ChromaDB backend."""
+    """Vector memory store with ChromaDB backend (Shroot only)."""
 
     def __init__(self, db_path: str, embedder: EmbeddingModel,
                  reranker: Optional[RerankerModel] = None,
@@ -178,11 +210,10 @@ class VectorMemory:
 
         results = self.collection.query(
             query_embeddings=[query_embedding],
-            n_results=top_k * 2,  # Get more for reranking
+            n_results=top_k * 2,
             where=filter_metadata,
         )
 
-        # Format results
         documents = results["documents"][0] if results["documents"] else []
         metadatas = results["metadatas"][0] if results["metadatas"] else []
         distances = results["distances"][0] if results["distances"] else []
@@ -196,7 +227,6 @@ class VectorMemory:
                 "similarity": 1.0 - dist,
             })
 
-        # Rerank if available
         if self.reranker and entries:
             reranked = self.reranker.rerank(query_text, [e["content"] for e in entries], top_k)
             entries = [entries[r["index"]] for r in reranked]
@@ -212,61 +242,46 @@ class VectorMemory:
         return {"error": "Parser not available"}
 
 
-# Global instances (lazy initialization)
-_memory: Optional[VectorMemory] = None
-_embedder: Optional[EmbeddingModel] = None
-_reranker: Optional[RerankerModel] = None
-_parser: Optional[ParserModel] = None
+class MockVectorMemory:
+    """In-memory mock for Termux environment."""
 
+    def __init__(self):
+        self.entries: List[Dict] = []
+        self.counter = 0
 
-def _get_memory(config: Optional[Dict] = None) -> VectorMemory:
-    """Get or create global memory instance."""
-    global _memory, _embedder, _reranker, _parser
+    def add(self, content: str, metadata: Optional[Dict] = None) -> str:
+        self.counter += 1
+        entry_id = f"mock_{self.counter}"
+        meta = metadata or {}
+        meta["timestamp"] = __import__("time").time()
+        self.entries.append({
+            "id": entry_id,
+            "content": content,
+            "metadata": meta,
+        })
+        return entry_id
 
-    if _memory is not None:
-        return _memory
+    def query(self, query_text: str, top_k: int = 5,
+              filter_metadata: Optional[Dict] = None) -> List[Dict[str, Any]]:
+        # Simple text matching fallback
+        results = []
+        for entry in self.entries[-top_k:]:
+            results.append({
+                "content": entry["content"],
+                "metadata": entry["metadata"],
+                "distance": 0.5,
+                "similarity": 0.5,
+            })
+        return results
 
-    if not CHROMA_AVAILABLE:
-        raise RuntimeError("chromadb not installed")
-
-    db_path = config.get("memory", {}).get("vector_db_path", "data/vector_db") if config else "data/vector_db"
-    Path(db_path).mkdir(parents=True, exist_ok=True)
-
-    # Initialize models (with fallbacks if model files don't exist)
-    try:
-        embedder_path = config.get("models", {}).get("embedder", {}).get("path", "models/qwen3-embedding-0.6b.onnx") if config else "models/qwen3-embedding-0.6b.onnx"
-        if Path(embedder_path).exists():
-            _embedder = EmbeddingModel(embedder_path, device="cpu")
-        else:
-            logger.warning(f"Embedder model not found: {embedder_path}, using mock")
-            _embedder = MockEmbedder()
-    except Exception as e:
-        logger.warning(f"Failed to load embedder: {e}, using mock")
-        _embedder = MockEmbedder()
-
-    try:
-        reranker_path = config.get("models", {}).get("reranker", {}).get("path", "models/nemotron-3.5-rerank-1b.onnx") if config else "models/nemotron-3.5-rerank-1b.onnx"
-        if Path(reranker_path).exists():
-            _reranker = RerankerModel(reranker_path, device="cpu")
-    except Exception as e:
-        logger.warning(f"Failed to load reranker: {e}")
-
-    try:
-        parser_path = config.get("models", {}).get("parser", {}).get("path", "models/nemotron-3.5-parse.Q4_K_M.gguf") if config else "models/nemotron-3.5-parse.Q4_K_M.gguf"
-        if Path(parser_path).exists():
-            _parser = ParserModel(parser_path, device="cpu")
-    except Exception as e:
-        logger.warning(f"Failed to load parser: {e}")
-
-    _memory = VectorMemory(db_path, _embedder, _reranker, _parser)
-    return _memory
+    def parse_structured(self, text: str, schema: Dict[str, Any]) -> Dict[str, Any]:
+        return {"error": "Parser not available in Termux mock"}
 
 
 class MockEmbedder:
-    """Mock embedder for testing without model files."""
+    """Mock embedder for Termux."""
 
     def encode(self, texts: List[str]) -> np.ndarray:
-        # Deterministic pseudo-embeddings based on text hash
         embeddings = []
         for text in texts:
             np.random.seed(hash(text) % 2**32)
@@ -275,18 +290,64 @@ class MockEmbedder:
         return np.array(embeddings)
 
 
+# Global instances
+_memory = None
+_embedder = None
+_reranker = None
+_parser = None
+
+
+def _get_memory(config: Optional[Dict] = None):
+    """Get or create global memory instance (real or mock based on environment)."""
+    global _memory, _embedder, _reranker, _parser
+
+    if _memory is not None:
+        return _memory
+
+    db_path = config.get("memory", {}).get("vector_db_path", "data/vector_db") if config else "data/vector_db"
+    Path(db_path).mkdir(parents=True, exist_ok=True)
+
+    if IN_SHROOT and CHROMA_AVAILABLE:
+        # Real ChromaDB in Shroot
+        logger.info("Initializing real ChromaDB memory (Shroot)")
+
+        try:
+            embedder_path = config.get("models", {}).get("embedder", {}).get("path", "models/qwen3-embedding-0.6b.onnx") if config else "models/qwen3-embedding-0.6b.onnx"
+            if Path(embedder_path).exists():
+                _embedder = EmbeddingModel(embedder_path, device="cpu")
+            else:
+                logger.warning(f"Embedder not found: {embedder_path}")
+                _embedder = MockEmbedder()
+        except Exception as e:
+            logger.warning(f"Failed to load embedder: {e}")
+            _embedder = MockEmbedder()
+
+        try:
+            reranker_path = config.get("models", {}).get("reranker", {}).get("path", "models/nemotron-3.5-rerank-1b.onnx") if config else "models/nemotron-3.5-rerank-1b.onnx"
+            if Path(reranker_path).exists():
+                _reranker = RerankerModel(reranker_path, device="cpu")
+        except Exception as e:
+            logger.warning(f"Failed to load reranker: {e}")
+
+        try:
+            parser_path = config.get("models", {}).get("parser", {}).get("path", "models/nemotron-3.5-parse.Q4_K_M.gguf") if config else "models/nemotron-3.5-parse.Q4_K_M.gguf"
+            if Path(parser_path).exists():
+                _parser = ParserModel(parser_path, device="cpu")
+        except Exception as e:
+            logger.warning(f"Failed to load parser: {e}")
+
+        _memory = VectorMemory(db_path, _embedder, _reranker, _parser)
+    else:
+        # Mock in Termux
+        logger.info("Initializing mock memory (Termux)")
+        _embedder = MockEmbedder()
+        _memory = MockVectorMemory()
+
+    return _memory
+
+
 async def query_memory(query: str, top_k: int = 5, config: Optional[Dict] = None) -> Dict[str, Any]:
-    """
-    Query vector memory for relevant context.
-
-    Args:
-        query: Search query
-        top_k: Number of results to return
-        config: Optional configuration
-
-    Returns:
-        Dict with results
-    """
+    """Query vector memory for relevant context."""
     try:
         memory = _get_memory(config)
         results = memory.query(query, top_k=top_k)
@@ -297,24 +358,13 @@ async def query_memory(query: str, top_k: int = 5, config: Optional[Dict] = None
             "results": results,
             "count": len(results),
         }
-
     except Exception as e:
         logger.exception("Memory query failed")
         return {"success": False, "error": str(e), "results": []}
 
 
 async def store_memory(content: str, metadata: Optional[Dict] = None, config: Optional[Dict] = None) -> Dict[str, Any]:
-    """
-    Store information in vector memory.
-
-    Args:
-        content: Content to store
-        metadata: Optional metadata
-        config: Optional configuration
-
-    Returns:
-        Dict with entry ID
-    """
+    """Store information in vector memory."""
     try:
         memory = _get_memory(config)
         entry_id = memory.add(content, metadata)
@@ -324,7 +374,6 @@ async def store_memory(content: str, metadata: Optional[Dict] = None, config: Op
             "entry_id": entry_id,
             "content": content,
         }
-
     except Exception as e:
         logger.exception("Memory store failed")
         return {"success": False, "error": str(e)}

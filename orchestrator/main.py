@@ -6,6 +6,7 @@ Routes tasks between detection, SVG generation, 2D→3D, memory, and audio layer
 import asyncio
 import json
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
@@ -13,6 +14,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Callable, Awaitable
 
 import yaml
+
+try:
+    from llama_cpp import Llama
+    LLAMA_CPP_AVAILABLE = True
+except ImportError:
+    LLAMA_CPP_AVAILABLE = False
+    Llama = None
 
 from .tools import ToolRegistry, Tool, ToolResult
 
@@ -54,7 +62,7 @@ class PipelineResult:
 class VisualOrchestrator:
     """
     Main orchestrator that coordinates all models in the pipeline.
-    Uses Inkling-2-Mini as the reasoning engine for tool use and routing.
+    Uses Sico-GUI-2B as the reasoning engine for tool use and routing.
     """
 
     def __init__(self, config_path: Optional[Path] = None):
@@ -63,25 +71,47 @@ class VisualOrchestrator:
         self._setup_tools()
         self._session_memory: Dict[str, Any] = {}
         self._running = False
+        self._llm = None
+        self._init_llm()
 
     def _load_config(self, config_path: Optional[Path]) -> Dict[str, Any]:
-        if config_path and config_path.exists():
-            with open(config_path) as f:
-                return yaml.safe_load(f)
-        # Default config
-        return {
-            "runtime": {"device": "cpu", "num_threads": 4},
-            "pipeline": {"default_confidence": 0.3, "enable_3d": True, "enable_memory": True, "enable_audio": False},
-            "memory": {"vector_db_path": "data/vector_db", "retrieval_top_k": 5},
-        }
+        from config import load_config
+        return load_config(config_path)
+
+    def _init_llm(self):
+        """Initialize Sico-GUI-2B LLM for reasoning."""
+        if not LLAMA_CPP_AVAILABLE:
+            logger.warning("llama-cpp-python not available, LLM reasoning disabled")
+            return
+
+        llm_config = self.config.get("models", {}).get("orchestrator", {})
+        model_path = llm_config.get("path", "models/sico-gui-2b.Q4_K_M.gguf")
+
+        if not Path(model_path).exists():
+            logger.warning(f"Orchestrator model not found: {model_path}")
+            return
+
+        try:
+            n_gpu_layers = -1 if llm_config.get("device") in ("cuda", "metal") else 0
+            # Use smaller context for faster loading on CPU
+            n_ctx = llm_config.get("context_length", 4096)
+            self._llm = Llama(
+                model_path=model_path,
+                n_ctx=n_ctx,
+                n_gpu_layers=n_gpu_layers,
+                verbose=False,
+            )
+            logger.info(f"Sico-GUI-2B LLM loaded from {model_path} (ctx={n_ctx})")
+        except Exception as e:
+            logger.warning(f"Failed to load orchestrator LLM: {e}")
 
     def _setup_tools(self):
         """Register all available tools for the orchestrator."""
-        from ..detection import detect_objects
-        from ..svg_gen import generate_svg, refine_svg
-        from ..to3d import convert_2d_to_3d
-        from ..memory import query_memory, store_memory
-        from ..audio import tts_speak, asr_transcribe, audio_understand
+        from detection import detect_objects
+        from svg_gen import generate_svg, refine_svg
+        from to3d import convert_2d_to_3d
+        from memory import query_memory, store_memory
+        from audio import tts_speak, asr_transcribe, audio_understand
 
         self.tool_registry.register(Tool(
             name="detect_objects",
@@ -231,10 +261,12 @@ class VisualOrchestrator:
         try:
             # Step 1: Object Detection
             logger.info(f"[{task_id}] Step 1: Object Detection")
+            det_config = self.config.get("models", {}).get("detector", {})
             det_result = await self.tool_registry.execute("detect_objects", {
                 "image_path": image_path,
                 "confidence": self.config["pipeline"].get("default_confidence", 0.3),
                 "max_detections": self.config["pipeline"].get("max_detections", 10),
+                "config": det_config,
             })
             if not det_result.success:
                 return PipelineResult(task_id, False, error=f"Detection failed: {det_result.error}")
@@ -345,13 +377,124 @@ class VisualOrchestrator:
 
     async def chat(self, message: str, context: Optional[Dict] = None) -> str:
         """
-        Chat interface using the orchestrator LLM (Inkling-2-Mini).
-        This would integrate with the GGUF model for reasoning and tool use.
+        Chat interface using Sico-GUI-2B for reasoning and tool use.
+        Sico-GUI-2B uses Phi-3 chat format with TOOL_CALL format for tool calling.
         """
-        # TODO: Integrate with llama.cpp / Inkling-2-Mini for actual LLM reasoning
-        # For now, return a structured response indicating what would happen
+        if self._llm is None:
+            tools = self.get_available_tools()
+            return f"Orchestrator LLM not available. Available tools: {[t['name'] for t in tools]}\nMessage: {message}"
+
+        # Build system prompt with tool descriptions - explicit TOOL_CALL format
         tools = self.get_available_tools()
-        return f"Orchestrator received: {message}\nAvailable tools: {[t['name'] for t in tools]}\nContext: {context}"
+        tool_list = ", ".join([f"{t['function']['name']}({', '.join(t['function']['parameters'].get('properties', {}).keys())})" for t in tools])
+
+        system_prompt = f"""You are a visual AI orchestrator that coordinates computer vision, SVG generation, and 3D reconstruction pipelines.
+
+Available tools: {tool_list}
+
+When you need to use a tool, respond with: TOOL_CALL: {{\"name\": \"tool_name\", \"arguments\": {{\"key\": \"value\"}}}}
+
+Example: TOOL_CALL: {{\"name\": \"detect_objects\", \"arguments\": {{\"image_path\": \"test_image.jpg\"}}}}
+
+After tool results are returned, provide a final response to the user."""
+
+        # Build Phi-3 format prompt
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": message},
+        ]
+
+        prompt = self._format_phi3_prompt(messages)
+
+        # Use higher temperature for tool calling to avoid empty responses
+        # Don't use <|end|> as stop token - it causes "THINK" output
+        response = self._llm(
+            prompt,
+            max_tokens=2048,
+            temperature=0.7,
+            top_p=0.95,
+            stop=["<|user|>", "<|system|>"],
+            echo=False,
+        )
+
+        text = response["choices"][0]["text"]
+        logger.debug(f"LLM raw response: {repr(text[:200])}")
+
+        # Check for tool calls in TOOL_CALL format
+        if "TOOL_CALL:" in text:
+            logger.debug("Tool call detected, calling handler")
+            result = await self._handle_tool_calls_phi3(text, messages)
+            logger.debug(f"Handler returned: {repr(result[:200])}")
+            return result
+
+        return text.strip()
+
+    def _format_phi3_prompt(self, messages: List[Dict]) -> str:
+        """Format messages for Phi-3 / Sico-GUI-2B chat template."""
+        parts = []
+        for msg in messages:
+            role = msg["role"]
+            content = msg["content"]
+            if role == "system":
+                parts.append(f"<|system|>\n{content}<|end|>")
+            elif role == "user":
+                parts.append(f"<|user|>\n{content}<|end|>")
+            elif role == "assistant":
+                parts.append(f"<|assistant|>\n{content}<|end|>")
+            elif role == "tool":
+                # Tool results are formatted as user messages in Phi-3
+                parts.append(f"<|user|>\nTool result ({msg['name']}): {content}<|end|>")
+        parts.append("<|assistant|>\n")
+        return "\n".join(parts)
+
+    async def _handle_tool_calls_phi3(self, text: str, messages: List[Dict]) -> str:
+        """Parse and execute tool calls from TOOL_CALL format LLM response."""
+        logger.debug(f"Handling tool calls from text: {repr(text[:200])}")
+        # Extract tool calls in TOOL_CALL format: TOOL_CALL: {json}
+        # Use greedy match to capture full JSON including nested braces
+        tool_call_pattern = r'TOOL_CALL:\s*(\{.*\})'
+        tool_calls = re.findall(tool_call_pattern, text, re.DOTALL)
+        logger.debug(f"Found tool calls: {tool_calls}")
+
+        for call_str in tool_calls:
+            try:
+                call = json.loads(call_str)
+                tool_name = call.get("name")
+                arguments = call.get("arguments", {})
+
+                logger.info(f"Executing tool: {tool_name} with args: {arguments}")
+                result = await self.tool_registry.execute(tool_name, arguments)
+                logger.info(f"Tool result: success={result.success}, data={result.data}")
+
+                # Add tool result to messages as user message (Phi-3 style)
+                tool_result = result.data if result.success else {"error": result.error}
+                messages.append({"role": "user", "content": f"Tool result ({tool_name}): {json.dumps(tool_result)}"})
+
+            except json.JSONDecodeError:
+                logger.warning(f"Failed to parse tool call: {call_str}")
+            except Exception as e:
+                logger.error(f"Tool execution failed: {e}")
+                messages.append({"role": "user", "content": f"Tool error ({tool_name}): {str(e)}"})
+
+        # Get final response from LLM
+        prompt = self._format_phi3_prompt(messages)
+        logger.debug(f"Final prompt length: {len(prompt)}")
+        logger.debug(f"Final prompt end: {repr(prompt[-300:])}")
+        # Don't use stop tokens for final response - let LLM generate naturally
+        response = self._llm(
+            prompt,
+            max_tokens=2048,
+            temperature=0.3,
+            top_p=0.95,
+            stop=["<|user|>", "<|system|>"],
+            echo=False,
+        )
+
+        final_text = response["choices"][0]["text"]
+        logger.debug(f"Final LLM raw response: {repr(final_text[:200])}")
+        # Remove any trailing <|end|> or other markers
+        final_text = final_text.replace("<|end|>", "").strip()
+        return final_text
 
     def shutdown(self):
         """Clean up resources."""

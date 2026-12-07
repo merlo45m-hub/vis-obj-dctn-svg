@@ -71,7 +71,7 @@ Output ONLY the SVG code, no explanations.<|im_end|>
 <|im_start|>user
 {prompt}<|im_end|>
 <|im_start|>assistant
-<svg"""
+"""
 
     def _extract_svg(self, text: str) -> str:
         """Extract SVG from model output."""

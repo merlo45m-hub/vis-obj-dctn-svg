@@ -16,41 +16,27 @@ import yaml
 # Model definitions with URLs and expected SHA256
 MODELS = {
     # Critical models
-    "yolov10n.onnx": {
-        "url": "https://github.com/THU-MIG/yolov10/releases/download/v1.1/yolov10n.onnx",
+    "yolo11n.onnx": {
+        "url": "https://huggingface.co/unileon-robotics/YOLO11-ONNX/resolve/main/yolo11n.onnx",
         "sha256": "placeholder",  # Update with actual hash
         "category": "critical",
-        "description": "YOLOv10n object detector (6MB)",
+        "description": "YOLO11n object detector (10MB, 54.7 mAP COCO)",
     },
-    "triposr": {
-        "url": "https://huggingface.co/VA3C/TripoSR/resolve/main/",
-        "sha256": "folder",
-        "category": "critical",
-        "description": "TripoSR 2D→3D model (folder)",
-        "is_folder": True,
-    },
-    "inkling-2-mini-pi-adapted.Q4_K_M.gguf": {
-        "url": "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/main/Inkling-2-Mini-UD-Q4_K_M.gguf",
+    "triposplat_onnx": {
+        "url": "https://huggingface.co/.../resolve/main/triposplat_flow.onnx",  # Update with actual HF repo
         "sha256": "placeholder",
         "category": "critical",
-        "description": "Orchestrator LLM (Inkling-2-Mini, unsloth GGUF)",
+        "description": "TripoSplat 2D→3D flow-matching model (folder with .onnx + .onnx.data)",
+        "is_folder": True,
     },
-    # Qwen3-Embedding-0.6B: no ONNX on HF, only safetensors. Need conversion or use transformers.
-    # "qwen3-embedding-0.6b.onnx": {
-    #     "url": "https://huggingface.co/.../resolve/main/onnx/model.onnx",
-    #     "sha256": "placeholder",
-    #     "category": "critical",
-    #     "description": "Qwen3 Embedding model (ONNX - not available, use safetensors)",
-    # },
+    "sico-gui-2b.Q4_K_M.gguf": {
+        "url": "https://huggingface.co/Xylolabs/Sico-GUI-2B-GGUF/resolve/main/Sico-GUI-2B-Q4_K_M.gguf",
+        "sha256": "placeholder",
+        "category": "critical",
+        "description": "Orchestrator LLM (Sico-GUI-2B, Xylolabs GGUF, ~1.2GB, 2B params, tool-use optimized)",
+    },
 
     # High priority models
-    # NOTE: "Ultimate SVG Metal" not found on HF - using alternative or skip
-    # "ultimate-svg-metal-0.5b.Q4_K_M.gguf": {
-    #     "url": "https://huggingface.co/.../resolve/main/...",
-    #     "sha256": "placeholder",
-    #     "category": "high",
-    #     "description": "Ultimate SVG Metal generator (not found on HF)",
-    # },
     "ernie-unlimited-svg-0.5b.Q4_K_M.gguf": {
         "url": "https://huggingface.co/Xylolabs/Unlimited-SVG-GGUF/resolve/main/Unlimited-SVG-Q4_K_M.gguf",
         "sha256": "placeholder",
@@ -63,34 +49,27 @@ MODELS = {
         "category": "high",
         "description": "Nemotron 3.5 Reranker 1B (ONNX)",
     },
-    # Nemotron-3.5-Parse: no Q4_K_M GGUF on HF. SkyContact has f16/q8_0 only.
-    # "nemotron-3.5-parse.Q4_K_M.gguf": {
-    #     "url": "https://huggingface.co/.../resolve/main/...",
-    #     "sha256": "placeholder",
-    #     "category": "high",
-    #     "description": "Nemotron 3.5 Parser (GGUF Q4_K_M not available)",
-    # },
+    # Nemotron-3.5-Parse: only f16/q8_0 on HF, no Q4_K_M
+    "nemotron-parse-f16.gguf": {
+        "url": "https://huggingface.co/SkyContact/Nemotron-3.5-Parse-GGUF/resolve/main/nemotron-parse-f16.gguf",
+        "sha256": "placeholder",
+        "category": "high",
+        "description": "Nemotron 3.5 Parser (GGUF f16 - Q4_K_M not available)",
+    },
 
     # Optional audio models
-    # MOSS-TTS-Nano: no ONNX on HF, only safetensors
-    # "moss-tts-nano.onnx": {
-    #     "url": "https://huggingface.co/.../resolve/main/onnx/model.onnx",
-    #     "sha256": "placeholder",
-    #     "category": "optional",
-    #     "description": "MOSS TTS Nano (ONNX - not available, use safetensors)",
-    # },
-    # GigaAM-v4: no ONNX on HF, only safetensors
-    # "gigaam-v4.onnx": {
-    #     "url": "https://huggingface.co/.../resolve/main/onnx/model.onnx",
-    #     "sha256": "placeholder",
-    #     "category": "optional",
-    #     "description": "GigaAM v4 ASR (ONNX - not available, use safetensors)",
-    # },
     "qwen-audio-3.1-tiny.Q4_K_M.gguf": {
         "url": "https://huggingface.co/MarcoGiacobbe99/Qwen-Audio-3.1-Jev-GGUF/resolve/main/Qwen-Audio-3.1-Jev-Q4_K_M.gguf",
         "sha256": "placeholder",
         "category": "optional",
         "description": "Qwen Audio Tiny (GGUF Q4_K_M)",
+    },
+    # Qwen3-Embedding ONNX Q4 (from onnx-community, single file ~872MB)
+    "qwen3-embedding-0.6b.onnx": {
+        "url": "https://huggingface.co/onnx-community/Qwen3-Embedding-0.6B-ONNX/resolve/main/onnx/model_q4.onnx",
+        "sha256": "placeholder",
+        "category": "high",
+        "description": "Qwen3 Embedding 0.6B (ONNX Q4 quantized, single file)",
     },
 }
 
