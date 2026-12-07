@@ -30,62 +30,67 @@ MODELS = {
         "is_folder": True,
     },
     "inkling-2-mini-pi-adapted.Q4_K_M.gguf": {
-        "url": "https://huggingface.co/harness-hub/Inkling-2-Mini-pi-adapted-GGUF/resolve/main/inkling-2-mini-pi-adapted.Q4_K_M.gguf",
+        "url": "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/main/Inkling-2-Mini-UD-Q4_K_M.gguf",
         "sha256": "placeholder",
         "category": "critical",
-        "description": "Orchestrator LLM (Inkling-2-Mini)",
+        "description": "Orchestrator LLM (Inkling-2-Mini, unsloth GGUF)",
     },
-    "qwen3-embedding-0.6b.onnx": {
-        "url": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/resolve/main/onnx/model.onnx",
-        "sha256": "placeholder",
-        "category": "critical",
-        "description": "Qwen3 Embedding model",
-    },
+    # Qwen3-Embedding-0.6B: no ONNX on HF, only safetensors. Need conversion or use transformers.
+    # "qwen3-embedding-0.6b.onnx": {
+    #     "url": "https://huggingface.co/.../resolve/main/onnx/model.onnx",
+    #     "sha256": "placeholder",
+    #     "category": "critical",
+    #     "description": "Qwen3 Embedding model (ONNX - not available, use safetensors)",
+    # },
 
     # High priority models
-    "ultimate-svg-metal-0.5b.Q4_K_M.gguf": {
-        "url": "https://huggingface.co/Ultimate-SVG-Metal-0.5b-GGUF/resolve/main/ultimate-svg-metal-0.5b.Q4_K_M.gguf",
-        "sha256": "placeholder",
-        "category": "high",
-        "description": "Ultimate SVG Metal generator (verify HF repo exists)",
-    },
+    # NOTE: "Ultimate SVG Metal" not found on HF - using alternative or skip
+    # "ultimate-svg-metal-0.5b.Q4_K_M.gguf": {
+    #     "url": "https://huggingface.co/.../resolve/main/...",
+    #     "sha256": "placeholder",
+    #     "category": "high",
+    #     "description": "Ultimate SVG Metal generator (not found on HF)",
+    # },
     "ernie-unlimited-svg-0.5b.Q4_K_M.gguf": {
-        "url": "https://huggingface.co/ERNIE-Unlimited-SVG-0.5b-GGUF/resolve/main/ernie-unlimited-svg-0.5b.Q4_K_M.gguf",
+        "url": "https://huggingface.co/Xylolabs/Unlimited-SVG-GGUF/resolve/main/Unlimited-SVG-Q4_K_M.gguf",
         "sha256": "placeholder",
         "category": "high",
-        "description": "ERNIE Unlimited SVG generator (verify HF repo exists)",
+        "description": "ERNIE Unlimited SVG generator (Xylolabs GGUF)",
     },
     "nemotron-3.5-rerank-1b.onnx": {
-        "url": "https://huggingface.co/NVIDIA/Nemotron-3.5-Rerank/resolve/main/onnx/model.onnx",
+        "url": "https://huggingface.co/christianengel/Nemotron-3.5-Rerank-1B-ONNX/resolve/main/onnx/model.onnx",
         "sha256": "placeholder",
         "category": "high",
-        "description": "Nemotron 3.5 Reranker (verify HF repo exists)",
+        "description": "Nemotron 3.5 Reranker 1B (ONNX)",
     },
-    "nemotron-3.5-parse.Q4_K_M.gguf": {
-        "url": "https://huggingface.co/NVIDIA/Nemotron-3.5-Parse-GGUF/resolve/main/nemotron-3.5-parse.Q4_K_M.gguf",
-        "sha256": "placeholder",
-        "category": "high",
-        "description": "Nemotron 3.5 Parser (verify HF repo exists)",
-    },
+    # Nemotron-3.5-Parse: no Q4_K_M GGUF on HF. SkyContact has f16/q8_0 only.
+    # "nemotron-3.5-parse.Q4_K_M.gguf": {
+    #     "url": "https://huggingface.co/.../resolve/main/...",
+    #     "sha256": "placeholder",
+    #     "category": "high",
+    #     "description": "Nemotron 3.5 Parser (GGUF Q4_K_M not available)",
+    # },
 
     # Optional audio models
-    "moss-tts-nano.onnx": {
-        "url": "https://huggingface.co/ayeeyokoris/MOSS-TTS-Nano-100M-SO-EN-HD/resolve/main/onnx/model.onnx",
-        "sha256": "placeholder",
-        "category": "optional",
-        "description": "MOSS TTS Nano",
-    },
-    "gigaam-v4.onnx": {
-        "url": "https://huggingface.co/ai-sage/GigaAM-v4/resolve/main/onnx/model.onnx",
-        "sha256": "placeholder",
-        "category": "optional",
-        "description": "GigaAM v4 ASR",
-    },
+    # MOSS-TTS-Nano: no ONNX on HF, only safetensors
+    # "moss-tts-nano.onnx": {
+    #     "url": "https://huggingface.co/.../resolve/main/onnx/model.onnx",
+    #     "sha256": "placeholder",
+    #     "category": "optional",
+    #     "description": "MOSS TTS Nano (ONNX - not available, use safetensors)",
+    # },
+    # GigaAM-v4: no ONNX on HF, only safetensors
+    # "gigaam-v4.onnx": {
+    #     "url": "https://huggingface.co/.../resolve/main/onnx/model.onnx",
+    #     "sha256": "placeholder",
+    #     "category": "optional",
+    #     "description": "GigaAM v4 ASR (ONNX - not available, use safetensors)",
+    # },
     "qwen-audio-3.1-tiny.Q4_K_M.gguf": {
-        "url": "https://huggingface.co/FunAudioLLM/Qwen-Audio-3.1-Jev-Tiny-Speech-Commands-GGUF/resolve/main/qwen-audio-3.1-tiny.Q4_K_M.gguf",
+        "url": "https://huggingface.co/MarcoGiacobbe99/Qwen-Audio-3.1-Jev-GGUF/resolve/main/Qwen-Audio-3.1-Jev-Q4_K_M.gguf",
         "sha256": "placeholder",
         "category": "optional",
-        "description": "Qwen Audio Tiny",
+        "description": "Qwen Audio Tiny (GGUF Q4_K_M)",
     },
 }
 
