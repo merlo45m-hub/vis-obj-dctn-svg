@@ -23,10 +23,10 @@ MODELS = {
         "description": "YOLO11n object detector (10MB, 54.7 mAP COCO)",
     },
     "triposplat_onnx": {
-        "url": "https://huggingface.co/.../resolve/main/triposplat_flow.onnx",  # Update with actual HF repo
-        "sha256": "placeholder",
+        "url": "https://huggingface.co/cyburn/TripoSplat-flow-ONNX-fp16",
+        "sha256": "183c23b5d6df833515cf8de5e4a256f67eee85af84c5d7a5a2186e94a1eb6df5",
         "category": "critical",
-        "description": "TripoSplat 2D→3D flow-matching model (folder with .onnx + .onnx.data)",
+        "description": "TripoSplat 2D→3D flow-matching model (folder: triposplat_flow.onnx + triposplat_flow.onnx.data; sha256 is the .data file)",
         "is_folder": True,
     },
     "sico-gui-2b.Q4_K_M.gguf": {

@@ -51,7 +51,9 @@ models:
     path: "models/triposplat_onnx/triposplat_flow.onnx"
     image_size: 256
     device: "cpu"
-    # Source: https://huggingface.co/... (TripoSplat ONNX release Dec 5, 2026)
+    # Source: https://huggingface.co/cyburn/TripoSplat-flow-ONNX-fp16
+    #   triposplat_flow.onnx (18.4MB) + triposplat_flow.onnx.data (741MB), MIT, VAST-AI-Research
+    #   sha256 .data: 183c23b5d6df833515cf8de5e4a256f67eee85af84c5d7a5a2186e94a1eb6df5
     # Note: Flow-matching model, different interface than TripoSR
     # Requires latent, camera, t, feature1, feature2 inputs
 
