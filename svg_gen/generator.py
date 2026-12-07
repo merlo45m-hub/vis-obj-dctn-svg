@@ -22,12 +22,14 @@ class SVGGenerator:
     """Base class for SVG generation models."""
 
     def __init__(self, model_path: str, name: str, context_length: int = 4096,
-                 temperature: float = 0.7, top_p: float = 0.9, device: str = "cpu"):
+                 temperature: float = 0.7, top_p: float = 0.9, device: str = "cpu",
+                 prompt_style: str = "chat"):
         if not LLAMA_CPP_AVAILABLE:
             raise RuntimeError("llama-cpp-python not installed. Install with: pip install llama-cpp-python")
 
         self.name = name
         self.model_path = model_path
+        self.prompt_style = prompt_style
 
         # Determine GPU layers based on device
         n_gpu_layers = -1 if device in ("cuda", "metal") else 0
@@ -59,11 +61,17 @@ class SVGGenerator:
         )
 
         text = response["choices"][0]["text"]
-        svg = self._extract_svg(text)
+        svg = self._extract_svg(text, width, height)
         return svg
 
     def _format_prompt(self, prompt: str, width: int, height: int) -> str:
         """Format prompt for the model."""
+        if self.prompt_style == "completion":
+            return (
+                f"Create a valid SVG of: {prompt}\n"
+                f'Use viewBox="0 0 {width} {height}" and output only SVG code.\n'
+                f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">'
+            )
         return f"""<|im_start|>system
 You are an expert SVG designer. Create clean, valid SVG code based on the user's description.
 Use viewBox="0 0 {width} {height}" and include proper SVG structure.
@@ -73,7 +81,7 @@ Output ONLY the SVG code, no explanations.<|im_end|>
 <|im_start|>assistant
 """
 
-    def _extract_svg(self, text: str) -> str:
+    def _extract_svg(self, text: str, width: int = 512, height: int = 512) -> str:
         """Extract SVG from model output."""
         # Find SVG tags
         svg_match = re.search(r'<svg.*?</svg>', text, re.DOTALL)
@@ -89,7 +97,8 @@ Output ONLY the SVG code, no explanations.<|im_end|>
             return svg_content
 
         # Last resort: wrap in basic SVG
-        return f'<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">{text}</svg>'
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">'
+                f'{text}</svg>')
 
 
 class SVGGeneratorEnsemble:
@@ -207,6 +216,7 @@ def _get_ensemble(config: Optional[Dict] = None) -> SVGGeneratorEnsemble:
                     temperature=mc.get("temperature", 0.7),
                     top_p=mc.get("top_p", 0.9),
                     device=mc.get("device", "cpu"),
+                    prompt_style=mc.get("prompt_style", "chat"),
                 )
                 generators.append(gen)
             else:
@@ -235,6 +245,15 @@ async def generate_svg(prompt: str, style: str = "auto", width: int = 512,
     Returns:
         Dict with SVG content and metadata
     """
+    if config is None:
+        try:
+            from config import load_config
+            loaded = load_config()
+            config = loaded.get("models", loaded)
+            if "svg_generators" not in config and "svg_generators" in loaded:
+                config = loaded
+        except Exception:
+            config = {}
     try:
         ensemble = _get_ensemble(config)
 

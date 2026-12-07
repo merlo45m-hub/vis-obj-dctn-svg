@@ -37,7 +37,8 @@ models:
       framework: "gguf"
       path: "models/ernie-unlimited-svg-0.5b.Q4_K_M.gguf"
       context_length: 4096
-      temperature: 0.7
+      prompt_style: completion
+      temperature: 0.2
       top_p: 0.9
       device: "cpu"
       # Source: Xylolabs/Unlimited-SVG-GGUF (ERNIE Unlimited SVG .5b GGUF)
