@@ -337,24 +337,26 @@ class VisualOrchestrator:
             return PipelineResult(task_id, False, error=str(e), intermediate_results=intermediate)
 
     def _build_svg_prompt(self, user_prompt: Optional[str], detections: List[Dict]) -> str:
-        """Build a comprehensive prompt for SVG generation from detections."""
-        parts = []
+        """Build a short scene prompt for the SVG model.
+
+        The 0.5B SVG model degrades on verbose prompts (confidence/bbox
+        coordinates, "create an illustration with accurate positions") and
+        returns prose or a fragment instead of SVG. Keep it a short noun
+        phrase: it works there, not at length.
+        """
+        labels = []
+        for det in detections:
+            label = str(det.get("class_name", "object")).lower()
+            if label not in labels:
+                labels.append(label)
+
         if user_prompt:
-            parts.append(f"User request: {user_prompt}")
-
-        if detections:
-            obj_descriptions = []
-            for det in detections:
-                label = det.get("class_name", "object")
-                conf = det.get("confidence", 0)
-                bbox = det.get("bbox", [])
-                obj_descriptions.append(f"{label} (confidence: {conf:.2f}, bbox: {bbox})")
-            parts.append(f"Detected objects: {', '.join(obj_descriptions)}")
-            parts.append("Create an SVG illustration showing these objects with accurate positions and proportions.")
+            scene = user_prompt.strip()
+        elif labels:
+            scene = "a " + " and ".join(labels)
         else:
-            parts.append("No objects detected. Create an artistic SVG based on the user request.")
-
-        return "\n".join(parts)
+            scene = "a simple abstract scene"
+        return scene
 
     async def run_single_task(self, task: Task) -> PipelineResult:
         """Execute a single task using the tool registry."""
