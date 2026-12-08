@@ -86,6 +86,14 @@ class ToolRegistry:
             if isinstance(result, ToolResult):
                 return result
             elif isinstance(result, dict):
+                # Tools report their own status in the dict; honour it instead of
+                # assuming every returned dict succeeded.
+                if "success" in result:
+                    return ToolResult(
+                        bool(result["success"]),
+                        data=result,
+                        error=result.get("error"),
+                    )
                 return ToolResult(True, data=result)
             else:
                 return ToolResult(True, data={"result": result})

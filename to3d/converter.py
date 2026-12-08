@@ -253,11 +253,7 @@ class TripoSplatONNXConverter:
             return {"vertices": np.array([]), "faces": np.array([]), "textures": None}
 
         try:
-            # Extract DINOv2 features (need larger image for 4101 tokens)
-            # 896x896 -> 64x64 patches + 5 register tokens = 4101
-            dino_input = self.preprocess_for_dino("", size=896)
-            # We need the actual image path - using a workaround
-            logger.warning("DINOv2 feature extraction requires image path - using preprocessed tensor as-is")
+            
 
             # For now, use the provided image_tensor and resize if needed
             # This is a simplified implementation

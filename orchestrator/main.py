@@ -306,6 +306,14 @@ class VisualOrchestrator:
                 if to3d_result.success:
                     intermediate["to3d"] = to3d_result.data
                     final_data["model_3d"] = to3d_result.data.get("output_path")
+                else:
+                    logger.error(f"[{task_id}] 3D conversion failed: {to3d_result.error}")
+                    return PipelineResult(
+                        task_id,
+                        False,
+                        error=f"3D conversion failed: {to3d_result.error}",
+                        intermediate_results=intermediate,
+                    )
 
             # Step 5: Optional Memory Storage
             if enable_memory:
