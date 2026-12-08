@@ -43,7 +43,8 @@ async def run_pipeline(args):
 
     if result.success:
         logger.info("Pipeline completed successfully!")
-        print(f"SVG: {result.data.get('svg', '')[:200]}...")
+        svg_path = result.data.get("svg_path")
+        print(f"SVG: {svg_path}" if svg_path else "SVG: (not saved)")
         if result.data.get("model_3d"):
             print(f"3D Model: {result.data['model_3d']}")
     else:

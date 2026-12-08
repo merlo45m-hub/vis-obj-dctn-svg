@@ -11,6 +11,7 @@ import uuid
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Callable, Awaitable
 
 import yaml
@@ -288,15 +289,31 @@ class VisualOrchestrator:
                 return PipelineResult(task_id, False, error=f"SVG generation failed: {svg_result.error}")
             intermediate["svg_generation"] = svg_result.data
             svg_content = svg_result.data.get("svg", "")
+
+            # Always persist the SVG so the demo has an artifact, with or
+            # without 3D. The 3D stage reuses this path.
+            svg_path = f"tmp/pipeline_{task_id}.svg"
+            Path(svg_path).parent.mkdir(parents=True, exist_ok=True)
+            Path(svg_path).write_text(svg_content)
+
+            # The contract is a valid SVG, not well-formed-looking text. Fail
+            # loudly (like the 3D stage) instead of saving an unusable file.
+            try:
+                ET.fromstring(svg_content)
+            except ET.ParseError as e:
+                return PipelineResult(
+                    task_id,
+                    False,
+                    error=f"SVG generation produced invalid XML: {e} (saved to {svg_path})",
+                    intermediate_results=intermediate,
+                )
+
             final_data["svg"] = svg_content
+            final_data["svg_path"] = svg_path
 
             # Step 4: Optional 2D→3D
             if enable_3d:
                 logger.info(f"[{task_id}] Step 3: 2D→3D Conversion")
-                # Save SVG temporarily for 3D conversion
-                svg_path = f"tmp/pipeline_{task_id}.svg"
-                Path(svg_path).parent.mkdir(parents=True, exist_ok=True)
-                Path(svg_path).write_text(svg_content)
 
                 to3d_result = await self.tool_registry.execute("convert_2d_to_3d", {
                     "input_path": svg_path,

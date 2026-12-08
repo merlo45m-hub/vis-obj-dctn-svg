@@ -18,6 +18,8 @@ If `python3` is not the interpreter with the project dependencies (some
 agent shells use a different venv), point PYTHON at it first:
     PYTHON=/path/to/python3 ./scripts/run_pipeline.sh <image> --no-3d --no-memory
 
+Output: the SVG is written to `tmp/pipeline_<task_id>.svg` and its path printed.
+
 Success: the pipeline exits 0, reports detection results, and generates a
 valid SVG.
 Failure: any mandatory stage fails; the run exits non-zero and says which
