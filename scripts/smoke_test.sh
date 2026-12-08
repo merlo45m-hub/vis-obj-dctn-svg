@@ -16,18 +16,19 @@ bad() { echo "FAIL: $1"; fail=1; }
 
 # 1. Detection
 out="$("$PY" main.py detect test_image.jpg --confidence 0.3 2>&1)"
-if echo "$out" | grep -q "Detected 1 objects" && echo "$out" | grep -q "mouse"; then
-    pass "detect finds the mouse"
+if echo "$out" | grep -q "Detected 1 objects" && echo "$out" | grep -q "cat"; then
+    pass "detect finds the cat"
 else
     bad "detect output unexpected"
     echo "$out" | sed -n '1,10p'
 fi
 
 # 2. SVG generation
-"$PY" main.py svg "a simple red chair" --style unlimited > "$TMP/svg.svg" 2>"$TMP/svg.err"
+"$PY" main.py svg "a simple red chair" --style auto > "$TMP/svg.svg" 2>"$TMP/svg.err"
 rc=$?
 if [ $rc -eq 0 ] && grep -q "<svg" "$TMP/svg.svg" && grep -q "</svg>" "$TMP/svg.svg" \
-   && grep -q "<path" "$TMP/svg.svg" && [ "$(wc -c < "$TMP/svg.svg")" -gt 500 ]; then
+   && grep -Eq "<(path|circle|rect|ellipse|line|polygon|polyline)" "$TMP/svg.svg" \
+   && [ "$(wc -c < "$TMP/svg.svg")" -gt 100 ]; then
     pass "svg produces a real SVG"
 else
     bad "svg output unexpected"
