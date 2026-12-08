@@ -273,6 +273,14 @@ class VisualOrchestrator:
                 return PipelineResult(task_id, False, error=f"Detection failed: {det_result.error}")
             intermediate["detection"] = det_result.data
             detections = det_result.data.get("detections", [])
+            if detections:
+                summary = ", ".join(
+                    f"{d.get('class_name', 'object')} ({d.get('confidence', 0):.2f})"
+                    for d in detections
+                )
+                logger.info(f"[{task_id}] Detected {len(detections)} object(s): {summary}")
+            else:
+                logger.info(f"[{task_id}] No objects detected")
 
             # Step 2: Build SVG prompt from detections + user prompt
             svg_prompt = self._build_svg_prompt(prompt, detections)

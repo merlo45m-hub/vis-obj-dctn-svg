@@ -19,29 +19,20 @@ models:
     device: "cpu"  # cpu, cuda, coreml
     download_url: "https://huggingface.co/unileon-robotics/YOLO11-ONNX/resolve/main/yolo11n.onnx"
 
-  # SVG Generation - Ensemble of two ~0.5B models
+  # SVG Generation - text-to-SVG model (Qwen3-0.6B fine-tune)
+  # Unlimited-SVG is a vision-language model (needs mmproj + multimodal
+  # llama.cpp) and is not used for the text-prompt path.
   svg_generators:
-    # NOTE: "Ultimate SVG Metal .5b" not found on HF - commented out
-    # - name: "ultimate_svg_metal"
-    #   type: "svg_generation"
-    #   framework: "gguf"
-    #   path: "models/ultimate-svg-metal-0.5b.Q4_K_M.gguf"
-    #   context_length: 4096
-    #   temperature: 0.7
-    #   top_p: 0.9
-    #   device: "cpu"
-    #   # Source: Ultimate SVG Metal .5b (not found on HF)
-
-    - name: "ernie_unlimited_svg"
+    - name: "svg_code_generator"
       type: "svg_generation"
       framework: "gguf"
-      path: "models/ernie-unlimited-svg-0.5b.Q4_K_M.gguf"
+      path: "models/svg-code-generator.Q4_K_M.gguf"
       context_length: 4096
       prompt_style: completion
       temperature: 0.2
       top_p: 0.9
       device: "cpu"
-      # Source: Xylolabs/Unlimited-SVG-GGUF (ERNIE Unlimited SVG .5b GGUF)
+      # Source: vinoku89/svg-code-generator (Qwen3-0.6B, Apache-2.0)
 
   # 2D to 3D - TripoSplat ONNX (flow-matching 3D Gaussian Splatting, ~724MB, MIT)
   to3d:

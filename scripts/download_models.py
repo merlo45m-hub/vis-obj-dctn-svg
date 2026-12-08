@@ -37,11 +37,11 @@ MODELS = {
     },
 
     # High priority models
-    "ernie-unlimited-svg-0.5b.Q4_K_M.gguf": {
-        "url": "https://huggingface.co/Xylolabs/Unlimited-SVG-GGUF/resolve/main/Unlimited-SVG-Q4_K_M.gguf",
-        "sha256": "placeholder",
+    "svg-code-generator.Q4_K_M.gguf": {
+        "url": "https://huggingface.co/mradermacher/svg-code-generator-GGUF/resolve/main/svg-code-generator.Q4_K_M.gguf",
+        "sha256": "97465b28bcab90cdee4a1e2e0820032b622eec99f06807d41cef582f332e4cd7",
         "category": "high",
-        "description": "ERNIE Unlimited SVG generator (Xylolabs GGUF)",
+        "description": "Text-to-SVG generator (Qwen3-0.6B fine-tune, mradermacher quant)",
     },
     "nemotron-3.5-rerank-1b.onnx": {
         "url": "https://huggingface.co/christianengel/Nemotron-3.5-Rerank-1B-ONNX/resolve/main/onnx/model.onnx",

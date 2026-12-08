@@ -69,7 +69,8 @@ class SVGGenerator:
         if self.prompt_style == "completion":
             return (
                 f"Create a valid SVG of: {prompt}\n"
-                f'Use viewBox="0 0 {width} {height}" and output only SVG code.\n'
+                "Keep it simple: use a few basic shapes, and output only valid, complete SVG code.\n"
+                f'Use viewBox="0 0 {width} {height}".\n'
                 f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">'
             )
         return f"""<|im_start|>system

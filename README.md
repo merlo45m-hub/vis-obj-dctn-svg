@@ -44,8 +44,7 @@ A fully local pipeline for visual understanding and generation, running entirely
 | Component | Model | Size | Framework | Environment |
 |-----------|-------|------|-----------|-------------|
 | **Detection** | YOLOv10n | 6 MB | ONNX | Termux |
-| **SVG Gen (1)** | ERNIE Unlimited SVG .5b | ~500 MB | GGUF | Termux |
-| **SVG Gen (2)** | Ultimate SVG Metal .5b | ~500 MB | GGUF | Termux (not found on HF) |
+| **SVG Gen** | SVG Code Generator (Qwen3-0.6B fine-tune) | ~400 MB | GGUF | Termux |
 | **2D→3D** | TripoSR | ~1.6 GB | PyTorch | Shroot |
 | **Orchestrator** | Inkling-2-Mini-pi-adapted | ~500 MB | GGUF | Termux |
 | **Embeddings** | Qwen3-Embedding-0.6B | ~600 MB | ONNX | Shroot |

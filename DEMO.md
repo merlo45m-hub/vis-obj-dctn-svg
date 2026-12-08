@@ -25,5 +25,5 @@ valid SVG.
 Failure: any mandatory stage fails; the run exits non-zero and says which
 stage failed.
 
-Known limits: SVG quality depends on the ERNIE model and the detection
+Known limits: SVG quality depends on the SVG model and the detection
 prompt; it is a drawing, not a precise illustration.
