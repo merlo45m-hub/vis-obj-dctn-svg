@@ -285,7 +285,7 @@ def _model_size(base: dict) -> tuple[float | None, float | None, str]:
     if params_b is not None:
         basis = "safetensors"
     elif size_gb is not None:
-        basis = "repo/gguf"
+        basis = "repo-size proxy"
     else:
         basis = "unknown"
     return params_b, size_gb, basis
@@ -308,6 +308,7 @@ def _check_discover(query: dict, state: dict, token: str | None) -> dict:
 
     seen = set(state.setdefault("discover_seen", []))
     candidates = []
+    excluded = []
     pipeline_contains = str(query.get("pipeline_contains") or "").lower()
     for item in results or []:
         model_id = item.get("id") or item.get("modelId")
@@ -317,8 +318,22 @@ def _check_discover(query: dict, state: dict, token: str | None) -> dict:
         base = full if full else item
         params_b, size_gb, size_basis = _model_size(base)
         if max_params_b is not None and params_b is not None and params_b > max_params_b:
+            excluded.append({
+                "id": model_id,
+                "reason": "params_above_cap",
+                "params_b": params_b,
+                "size_gb": size_gb,
+                "size_basis": size_basis,
+            })
             continue
         if max_storage_gb is not None and params_b is None and size_gb is not None and size_gb > max_storage_gb:
+            excluded.append({
+                "id": model_id,
+                "reason": "size_above_cap",
+                "params_b": params_b,
+                "size_gb": size_gb,
+                "size_basis": size_basis,
+            })
             continue
         candidate = {
             "id": model_id,
@@ -347,7 +362,13 @@ def _check_discover(query: dict, state: dict, token: str | None) -> dict:
         if model_id not in seen:
             seen.add(model_id)
     state["discover_seen"] = sorted(seen)
-    return {"category": category, "query": search, "error": None, "candidates": candidates}
+    return {
+        "category": category,
+        "query": search,
+        "error": None,
+        "candidates": candidates,
+        "excluded": excluded,
+    }
 
 
 def _print_report(report: dict, quiet: bool) -> None:
@@ -394,15 +415,22 @@ def _print_report(report: dict, quiet: bool) -> None:
     else:
         candidates = [candidate for item in discover for candidate in (item.get("candidates") or [])]
         new = [candidate for candidate in candidates if candidate.get("new")]
-        if quiet and not new:
+        discover_errors = [item for item in discover if item.get("error")]
+        excluded_count = sum(len(item.get("excluded") or []) for item in discover)
+        if quiet and not new and not discover_errors:
             return
         print(f"Model radar {report.get('generated_at')} (discover)")
-        print(f"Queries: {len(discover)} | candidates: {len(candidates)} | new: {len(new)}")
+        print(
+            f"Queries: {len(discover)} | candidates: {len(candidates)} | new: {len(new)} "
+            f"| excluded: {excluded_count}"
+        )
         for item in discover:
             item_candidates = item.get("candidates") or []
-            if quiet and not any(candidate.get("new") for candidate in item_candidates):
+            if quiet and not any(candidate.get("new") for candidate in item_candidates) and not item.get("error"):
                 continue
             print(f"[{item.get('category')}] {item.get('query')}")
+            if item.get("error"):
+                print(f"  error: {item['error']}")
             for candidate in item_candidates:
                 if quiet and not candidate.get("new"):
                     continue
@@ -422,6 +450,18 @@ def _print_report(report: dict, quiet: bool) -> None:
                     f"| gated={candidate.get('gated')} | new={candidate.get('new')}")
                 if candidate.get("error"):
                     print(f"    error: {candidate['error']}")
+            if item.get("excluded") and not quiet:
+                for row in item["excluded"]:
+                    params_text = (
+                        f"{row['params_b']:.2f}B" if row.get("params_b") is not None else "unknown"
+                    )
+                    size_text = (
+                        f"{row['size_gb']:.2f}GB" if row.get("size_gb") is not None else "unknown"
+                    )
+                    print(
+                        f"    excluded: {row['id']} | reason={row.get('reason')} "
+                        f"| params={params_text} | size={size_text} ({row.get('size_basis') or '?'})"
+                    )
 
 
 def main() -> int:
@@ -462,6 +502,7 @@ def main() -> int:
             "auth_required": [item for item in pinned_records if item.get("status") == "auth_required"],
             "errors": [item for item in pinned_records if item.get("status") in ("error", "not_found")],
             "no_source": [item for item in pinned_records if item.get("status") == "no_source"],
+            "discover_errors": [item for item in discover_results if item.get("error")],
         }
         _write_json(Path(args.report), report)
         _print_report(report, args.quiet)
