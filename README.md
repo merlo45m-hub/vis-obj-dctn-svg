@@ -1,16 +1,83 @@
-# vis-obj-dctn-svg
+# vis-obj-dctn-svg — Local AI Studio on Your Phone
 
-Vision→SVG (with optional 3D/memory/audio) for the local Android AI development & coding app. This repo is the first bundled tool in that app — not the whole app. The app provides the workspace, terminal, model router, and the task→plan→edit→check→diff loop; vis-obj supplies the detect→model→artifact step.
+A fully local, no-cloud Android AI orchestration app. Open it and it asks the only question that matters: **What are we building today?** Describe a 3D model, a game, an app, a scene, or a multi-step project; the app plans it, picks the right small local model or agent, builds the artifact in a workspace, and shows you the result to inspect and refine — all on the phone, with no cloud round trip.
 
-## What it does
-- Object detection: YOLO11n/YOLOv10n ONNX (COCO).
-- SVG generation: ERNIE Unlimited SVG / Sico-GUI-2B (GGUF), with a completion prompt for the text path.
-- Optional 2D→3D: TripoSplat ONNX / TripoSR (stub in the current pipeline; fails loudly when requested).
-- Optional memory: Termux mock by default; ChromaDB on Shroot.
-- Optional audio: TTS/ASR/audio understanding (partial; placeholders remain).
+Google AI Studio is remote. This is the local version: small, cutting-edge models running on the phone, one orchestration layer, and a workspace where ideas become files, previews, and playable artifacts.
 
-## Status
-Working: detection (~0.7s, correct boxes), SVG generation (real SVG with paths), `pipeline --no-3d` detect→svg→memory, smoke test. Stub/partial: 3D (no mesh; the old ONNX path returns empty), memory mock on Termux, audio placeholders. The model downloader has placeholder hashes and several models commented out; verify URLs/checksums before relying on a model.
+## The idea
 
-## Use
-See the repo's docs/commands for the Termux/MagicDesk setup. v1 demo: image→SVG (`--no-3d --no-memory`). The app calls the pipeline as a tool; the app owns the workspace/terminal/router loop.
+- **One prompt, one workspace.** "What are we building today?" starts a project. The text box is the front door; the workspace is the studio.
+- **Local by default.** Models, memory, workspace, and outputs stay on the phone. No cloud inference, no uploads, no account required for the local path.
+- **Small models, real work.** The repo starts with vision→SVG→3D and the surrounding orchestration; the model set is deliberately small enough for a phone (YOLO ONNX, ERNIE/Sico-GUI GGUF, TripoSplat/TripoSR, local vector memory, audio).
+- **Build anything.** 3D models, games, apps, SVG/vector art, diagrams, icons, and multi-step projects. The app is a studio, not a single-model demo.
+- **Iterate on the artifact.** Describe the change, the orchestrator re-plans, re-runs the cheap steps, and returns a preview/diff. You stay in the loop.
+
+## What you can make
+
+- 3D models from images, sketches, or prompts — mesh/GLB/OBJ and previewable output.
+- Games: playable prototypes, rules, assets, and wiring into the workspace.
+- Apps: screen/flow/code scaffolding, local logic, and export.
+- Visual work: object detection, SVG/vector art, icons, diagrams.
+- Audio: speech/text/audio understanding and generation (partial in the current build).
+- Multi-step projects: "build a little game with a 3D player and a score screen" → plan → artifacts → check → refine.
+
+
+## Architecture
+
+- **Chat/orchestration surface** — the "What are we building today?" prompt, project state, progress, previews, and the artifact inspector.
+- **Orchestrator** — the brain that turns the request into a plan, selects models/tools, runs the loop, and synthesizes the result. `orchestrator/` holds the loop and tool definitions.
+- **Model router/registry** — picks the right local model by task (vision, code, 3D, text, audio). `config/models.yaml` and `config/settings.yaml` hold the model/settings surface.
+- **Tool/agent layer** — callable capabilities: detection, SVG generation, 3D conversion, memory/retrieval, audio, workspace/file tools. Each tool is a step the orchestrator can select.
+- **Workspace/artifact engine** — one workspace per project; files, assets, outputs, previews; the edit/check/diff loop.
+- **Local runtime** — Android/Termux + MagicDesk/Shroot for the heavier local stack; on-device inference; local vector memory; no cloud egress. `scripts/install_shroot_heavy.sh` and `scripts/download_models.py` are the intake/setup path.
+- **Pipeline** — image → detection → SVG/2D → 3D (the current core path), plus the text/tool orchestration layer.
+
+
+## Current build
+
+- **Working:** object detection (YOLO11n/YOLOv10n ONNX, COCO), SVG generation (ERNIE Unlimited SVG / Sico-GUI-2B GGUF), `pipeline --no-3d` detect→SVG→memory, and the smoke test. The orchestrator package and tool definitions are in place.
+- **Partial:** 2D→3D conversion is a stub/fails loudly when a mesh is requested; memory is a Termux mock by default (ChromaDB on Shroot); audio is partial/placeholder. The MCP client script has a syntax error (`args.3d`), and the model downloader has placeholder hashes/commented models. No tests/CI yet.
+- **Next:** the full AI Studio UI — the "what are we building today?" chat, the app/game/3D generation flows, preview/diff/iterate, and the model-router/agent registry. This repo is the foundation for that surface.
+
+
+## How the loop works
+
+1. You describe the build in the prompt box.
+2. The orchestrator parses intent and chooses a plan, model set, and tool set.
+3. It runs the local tools: understand the input, generate/convert, write to the workspace, run a cheap check.
+4. You see the result, preview, and diff; ask for a change; it loops.
+5. Everything stays local: model files, workspace, memory, and outputs.
+
+## Local assets and models
+
+- Detection: YOLO11n/YOLOv10n ONNX (COCO).
+- SVG: ERNIE Unlimited SVG, Sico-GUI-2B (GGUF).
+- 3D: TripoSplat ONNX / TripoSR (stub in the current pipeline).
+- Memory: local vector store (Termux mock / ChromaDB on Shroot).
+- Audio: TTS/ASR/audio understanding (partial).
+- The model downloader is the intake point; verify URLs/hashes before relying on a model. Several entries are commented out/placeholder.
+
+
+## Repository layout
+
+- `main.py` — pipeline entry point.
+- `orchestrator/` — orchestrator loop and tool definitions.
+- `detection/` — object detection.
+- `svg_gen/` — SVG/vector generation.
+- `to3d/` — 2D→3D conversion.
+- `memory/` — vector memory/retrieval.
+- `audio/` — audio processing.
+- `config/` — model/settings.
+- `scripts/` — model download, Shroot install, MCP pipeline server.
+- `requirements.txt` — Python dependencies.
+
+## Status and roadmap
+
+- Status: local vision pipeline + orchestration scaffold; the full app-level AI Studio surface is the next build.
+- Roadmap: chat UI ("what are we building today?") → model router/agent registry → 3D/game/app generation → preview/diff/iterate → memory/audio integration → polish.
+- Known issues: MCP client syntax (`args.3d`), model URLs/hashes, 3D/memory/audio stubs, no tests/CI.
+
+
+## Local-first and privacy
+
+Everything runs on the phone. No cloud inference, no uploads, no account required for the local path. Model files are local; workspace, memory, and outputs stay local. That constraint is the point: this is a studio that works in a plane, on a train, or offline.
