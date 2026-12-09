@@ -6,6 +6,7 @@ Main entry point for the pipeline.
 
 import argparse
 import asyncio
+import json
 import logging
 import sys
 from pathlib import Path
@@ -13,7 +14,6 @@ from pathlib import Path
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent))
 
-from orchestrator import VisualOrchestrator
 from config import load_config
 
 # Configure logging
@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 async def run_pipeline(args):
     """Run the full detection → SVG → 3D pipeline."""
+    from orchestrator import VisualOrchestrator
+
     config_path = Path(args.config) if args.config else None
     orchestrator = VisualOrchestrator(config_path)
 
@@ -51,6 +53,37 @@ async def run_pipeline(args):
         return 1
 
     return 0
+
+
+async def run_studio(args):
+    from orchestrator.studio import StudioOrchestrator
+
+    orchestrator = StudioOrchestrator(code_backend=args.backend)
+    manifest = await orchestrator.run(
+        image_path=args.image,
+        prompt=args.prompt,
+        enable_3d=not args.no_3d,
+        enable_memory=not args.no_memory,
+        output_format=args.format,
+        backend=args.backend,
+        output_dir=args.output_dir,
+    )
+    if args.json:
+        print(json.dumps(manifest, indent=2))
+    else:
+        print(f"Studio {manifest['task_id']}: {'SUCCESS' if manifest['success'] else 'FAILED'}")
+        for step in manifest["steps"]:
+            print(f"  {step['name']}: {step['status']} ({step['duration_s']}s)")
+        artifacts = manifest["artifacts"]
+        if artifacts.get("svg_path"):
+            print(f"  SVG: {artifacts['svg_path']} ({artifacts.get('svg_bytes')} bytes)")
+        if artifacts.get("model_3d"):
+            print(f"  3D: {artifacts['model_3d']} ({artifacts.get('model_3d_backend')})")
+        for warning in manifest["warnings"]:
+            print(f"  warning: {warning}")
+        for error in manifest["errors"]:
+            print(f"  error: {error}")
+    return 0 if manifest["success"] else 1
 
 
 async def run_detection(args):
@@ -158,6 +191,8 @@ async def run_audio(args):
 
 async def run_chat(args):
     """Interactive chat with orchestrator."""
+    from orchestrator import VisualOrchestrator
+
     config_path = Path(args.config) if args.config else None
     orchestrator = VisualOrchestrator(config_path)
 
@@ -216,6 +251,17 @@ def main():
     to3d_parser.add_argument("--format", choices=["glb", "obj", "ply"], default="glb")
     to3d_parser.add_argument("--views", type=int, default=4)
 
+    # Studio
+    studio_parser = subparsers.add_parser("studio", help="Run the studio loop and write a manifest")
+    studio_parser.add_argument("image", help="Input image path")
+    studio_parser.add_argument("--prompt", default="", help="Additional prompt for SVG")
+    studio_parser.add_argument("--no-3d", action="store_true", help="Disable 3D generation")
+    studio_parser.add_argument("--no-memory", action="store_true", help="Disable memory storage")
+    studio_parser.add_argument("--format", choices=["stl", "glb"], default="stl", help="3D output format")
+    studio_parser.add_argument("--backend", choices=["auto", "openscad", "trimesh"], default="auto", help="3D code backend")
+    studio_parser.add_argument("--output-dir", default="output", help="Workspace/output directory")
+    studio_parser.add_argument("--json", action="store_true", help="Print the full manifest as JSON")
+
     # Memory
     mem_parser = subparsers.add_parser("memory", help="Query or store memory")
     mem_parser.add_argument("--query", help="Query text")
@@ -245,6 +291,7 @@ def main():
     # Run async command
     commands = {
         "pipeline": run_pipeline,
+        "studio": run_studio,
         "detect": run_detection,
         "svg": run_svg,
         "to3d": run_to3d,
