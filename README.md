@@ -53,7 +53,7 @@ This is a real tool slice end to end: real input → real model → real artifac
 
 `orchestrator/contract.py` builds manifests and validates them before execution. The registry validates parameters and output contracts; fake adapters are rejected in real manifests; execution stops at the first failure and keeps partial artifacts. `tests/test_contract.py` covers valid execution, unknown tool, missing dependency, invalid parameter, cycle, fake rejection, and stop-on-failure. See `docs/studio-contract.md` for the schema, failure matrix, and rules.
 
-32 tests pass: 8 contract tests, 8 studio-loop wiring tests, 8 engine tests, 6 manifest-engine tests, and 2 evaluation-gate tests. The studio-loop tests are wiring checks, not product tests.
+38 tests pass: 8 contract tests, 8 studio-loop wiring tests, 8 engine tests, 6 manifest-engine tests, 2 evaluation-gate tests, and 6 custom-suite/manifest-gate tests. The studio-loop tests are wiring checks, not product tests.
 
 ### Algorithms, modules, and engines
 
@@ -67,6 +67,7 @@ Verified:
 - Limits: the contour fallback is generic and may be empty/noisy; it is an availability fallback, not a quality upgrade. Reasoning is deterministic, not model-backed.
 - Evaluation: normal `engines evaluate` is 3/3. With the model temporarily unavailable it is 2/3: the semantic detection case fails on the contour fallback, the availability case passes, and reasoning still passes. That is the gate working.
 - Manifest module step: `detect-engine-manifest` executes detection as a module step; the step record includes the chosen engine, `fallback_used`, fallback reason, and every attempt. Primary selects YOLO; forced fallback selects contours and succeeds.
+- Manifest evaluation gate: `evaluate-manifest` runs the suite as an `evaluate` step; normal 3/3 and the step succeeds. With the model temporarily unavailable it is 2/3 and the step fails with `1 evaluation case(s) failed`, keeping `evaluation.json`; the semantic case fails on the contour fallback, availability passes, reasoning passes. Custom suites are JSON; see `docs/evaluation-suites.md` for the schema, case types, manifest step, and CI.
 
 See `docs/engines-modules.md` for contracts, the fallback procedure, the improvement loop, and limits.
 
@@ -104,7 +105,12 @@ venv/bin/python scripts/real_detection_smoke.py test.jpg --out output/real-smoke
 venv/bin/python main.py engines detect test.jpg --out output/engine --json
 venv/bin/python main.py engines plan --request "build a 3D player with a score screen" --detections output/engine/detections.json
 venv/bin/python main.py engines evaluate --image test.jpg --out output/evaluation
+venv/bin/python main.py engines evaluate --suite evaluation_cases.example.json --image test.jpg --out output/evaluation-custom
+venv/bin/python main.py evaluate-manifest --suite evaluation_cases.example.json --image test.jpg --out output/evaluation-manifest
 venv/bin/python main.py detect-engine-manifest test.jpg --out output/engine-manifest
+
+# CI (portable runner; real evaluation only when test.jpg/model exist)
+PYTHON=venv/bin/python bash scripts/ci.sh
 
 # Prototype broad loop (uses the real tool adapters where available)
 venv/bin/python main.py studio test.jpg --prompt "make a scene" --no-memory
@@ -154,14 +160,15 @@ A manifest is immutable and explicit: request id, intent, workspace, `test_mode`
 - `tests/test_engines.py` — engine ordering/fallback/reasoning/detection tests.
 - `tests/test_manifest_engines.py` — manifest module-step validation/execution/fallback tests.
 - `tests/test_evaluation.py` — semantic vs availability fallback gate tests.
+- `tests/test_evaluation_cases.py` — custom suite loading and manifest evaluate-step success/failure/valuation tests.
 - `tests/test_studio.py` — broad loop wiring tests (fake tools).
 - `requirements.txt` — Python dependencies.
 
 ## Status and roadmap
 
-- Status: real detection slice verified through the manifest/execution contract (3 detections on a real image); engine layer verified with primary YOLO, forced contour fallback, deterministic planning, evaluation harness (3/3 normal, 2/3 with model unavailable and the semantic fallback gate firing), and manifest module steps (primary/fallback recorded); 32 tests passing (8 contract + 8 wiring + 8 engine + 6 manifest-engine + 2 evaluation). The broad studio loop and code-based 3D adapter are prototypes; the phone UI and the full app-level AI Studio surface follow.
-- Roadmap: custom evaluation cases/CI and evaluation-report wiring → more modules/model-backed reasoning → real 3D slice (real detections → manifest → mesh) → phone UI → full studio flows → preview/diff/iterate.
-- Known issues: pinned model hashes not recorded; contour fallback is generic and may be empty/noisy; reasoning is deterministic, not model-backed; the default evaluation suite uses `test.jpg` and custom cases/CI are next; broad studio not manifest-driven; TripoSR/LLM/memory/audio partial; broad studio dependencies and real SVG/LLM/memory runs unverified; no CI yet; the contract/fake/stop/engine/evaluation behavior is tested, while the product claim is only the detection slice.
+- Status: real detection slice verified through the manifest/execution contract (3 detections on a real image); engine layer verified with primary YOLO, forced contour fallback, deterministic planning, evaluation harness (3/3 normal, 2/3 with model unavailable and the semantic fallback gate firing), manifest module steps (primary/fallback recorded), custom evaluation suites (JSON case types), a manifest evaluation gate (3/3 normal; 2/3 and step failure with the model unavailable), and the portable CI runner (38 tests pass). The broad studio loop and code-based 3D adapter are prototypes; the phone UI and the full app-level AI Studio surface follow.
+- Roadmap: more modules/model-backed reasoning → real 3D slice (real detections → manifest → mesh) → phone UI → full studio flows → preview/diff/iterate.
+- Known issues: pinned model hashes not recorded; contour fallback is generic and may be empty/noisy; reasoning is deterministic, not model-backed; the default suite uses `test.jpg` and the sample image/model are local assets, so hosted CI skips the real slice; the Gitea Actions workflow has not run on a hosted runner yet; broad studio not manifest-driven; TripoSR/LLM/memory/audio partial; broad studio dependencies and real SVG/LLM/memory runs unverified; the contract/fake/stop/engine/evaluation/suite behavior is tested, while the product claim is only the detection slice.
 
 ## Local-first and privacy
 
