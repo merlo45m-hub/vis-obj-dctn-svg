@@ -148,6 +148,100 @@ async def run_studio_detect(args):
     return 0 if execution["success"] else 1
 
 
+async def run_engines(args):
+    """Run a module through the engine registry and fallback chain."""
+    from engines import default_registry, execute_module
+    from engines.modules.detection import build_detection_tool_registry
+    from orchestrator.tools import ToolRegistry
+
+    registry = default_registry()
+    tool_registry = build_detection_tool_registry()
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    if args.engine_command == "detect":
+        result = await execute_module(
+            "detection",
+            {
+                "image_path": args.image,
+                "confidence": args.confidence,
+                "max_detections": args.max_detections,
+            },
+            registry,
+            tool_registry,
+        )
+        (out / "detections.json").write_text(
+            json.dumps(result.data if result.data is not None else {}, indent=2),
+            encoding="utf-8",
+        )
+        (out / "engine-execution.json").write_text(
+            json.dumps(result.to_dict(), indent=2), encoding="utf-8"
+        )
+        if args.json:
+            print(json.dumps(result.to_dict(), indent=2))
+        else:
+            status = "SUCCESS" if result.success else "FAILED"
+            print(f"Detection engine: {status}")
+            print(f"  chosen: {result.engine or 'none'}")
+            if result.fallback_used:
+                print(f"  fallback: {result.fallback_reason}")
+            for attempt in result.attempts:
+                print(
+                    f"  - {attempt['engine']}: {attempt['status']}" 
+                    f" ({attempt.get('duration_s', 0)}s)"
+                    + (f" - {attempt.get('error') or attempt.get('skipped_reason')}" if attempt.get('error') or attempt.get('skipped_reason') else "")
+                )
+            for artifact in ("detections.json", "engine-execution.json"):
+                print(f"  artifact: {out / artifact}")
+            for error in ([result.error] if result.error else []):
+                print(f"  error: {error}")
+        return 0 if result.success else 1
+
+    # reasoning plan
+    detections = []
+    if args.detections:
+        payload = json.loads(Path(args.detections).read_text(encoding="utf-8"))
+        if isinstance(payload, dict):
+            detections = payload.get("detections", [])
+        elif isinstance(payload, list):
+            detections = payload
+        else:
+            print("Error: --detections must contain a list or an object with detections")
+            return 2
+    result = await execute_module(
+        "reasoning",
+        {
+            "request": args.request,
+            "detections": detections,
+            "task": args.task,
+        },
+        registry,
+        ToolRegistry(),
+    )
+    (out / "plan.json").write_text(
+        json.dumps(result.data if result.data is not None else {}, indent=2),
+        encoding="utf-8",
+    )
+    (out / "engine-execution.json").write_text(
+        json.dumps(result.to_dict(), indent=2), encoding="utf-8"
+    )
+    if args.json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        status = "SUCCESS" if result.success else "FAILED"
+        print(f"Reasoning engine: {status}")
+        print(f"  chosen: {result.engine or 'none'}")
+        if result.fallback_used:
+            print(f"  fallback: {result.fallback_reason}")
+        if result.success:
+            plan = result.data.get("plan", {})
+            for index, step in enumerate(plan.get("steps", []), start=1):
+                print(f"  {index}. {step.get('id')}: {step.get('description')}")
+        for error in ([result.error] if result.error else []):
+            print(f"  error: {error}")
+    return 0 if result.success else 1
+
+
 async def run_svg(args):
     """Run SVG generation only."""
     from svg_gen import generate_svg
@@ -294,6 +388,33 @@ def main():
     manifest_parser.add_argument("--max-det", dest="max_detections", type=int, default=10, help="Max detections")
     manifest_parser.add_argument("--json", action="store_true", help="Print the full execution as JSON")
 
+    # Engine/module execution: algorithms, modules, fallback
+    engines_parser = subparsers.add_parser(
+        "engines",
+        help="Run a module through the engine registry and fallback chain",
+    )
+    engine_subparsers = engines_parser.add_subparsers(dest="engine_command", required=True)
+
+    engine_detect = engine_subparsers.add_parser(
+        "detect",
+        help="Run detection through the engine/fallback chain",
+    )
+    engine_detect.add_argument("image", help="Input image path")
+    engine_detect.add_argument("--out", default="output/engine", help="Output directory")
+    engine_detect.add_argument("--confidence", type=float, default=0.25)
+    engine_detect.add_argument("--max-det", dest="max_detections", type=int, default=10)
+    engine_detect.add_argument("--json", action="store_true", help="Print the full engine result as JSON")
+
+    engine_plan = engine_subparsers.add_parser(
+        "plan",
+        help="Run deterministic reasoning planning",
+    )
+    engine_plan.add_argument("--request", required=True, help="Build request")
+    engine_plan.add_argument("--detections", help="Optional JSON file with a detections list")
+    engine_plan.add_argument("--task", default="build", help="Plan task (default: build)")
+    engine_plan.add_argument("--out", default="output/engine-plan", help="Output directory")
+    engine_plan.add_argument("--json", action="store_true", help="Print the full engine result as JSON")
+
     # SVG generation
     svg_parser = subparsers.add_parser("svg", help="Generate SVG")
     svg_parser.add_argument("prompt", help="Text prompt")
@@ -350,6 +471,7 @@ def main():
         "studio": run_studio,
         "detect": run_detection,
         "detect-manifest": run_studio_detect,
+        "engines": run_engines,
         "svg": run_svg,
         "to3d": run_to3d,
         "memory": run_memory,
