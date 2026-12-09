@@ -86,6 +86,12 @@ class ToolRegistry:
             if isinstance(result, ToolResult):
                 return result
             elif isinstance(result, dict):
+                if "success" in result:
+                    return ToolResult(
+                        bool(result["success"]),
+                        data=result,
+                        error=None if result["success"] else (result.get("error") or "tool failed"),
+                    )
                 return ToolResult(True, data=result)
             else:
                 return ToolResult(True, data={"result": result})
