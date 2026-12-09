@@ -44,5 +44,11 @@ venv/
 
 # OS
 .DS_Store
-Thumbs.dbtest_image.jpg
+Thumbs.db
+
+# Watcher runtime data
+reports/
+
+# Sample assets
+test_image.jpg
 test.jpg

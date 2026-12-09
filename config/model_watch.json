@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "pinned": [
+    {
+      "id": "detector",
+      "category": "detection",
+      "source": "github",
+      "repo": "THU-MIG/yolov10",
+      "asset": "yolov10n.onnx",
+      "local_path": "models/yolov10n.onnx",
+      "note": "GitHub release; local model is 9,386,466 bytes"
+    },
+    {
+      "id": "triposr",
+      "category": "reconstruction",
+      "source": "huggingface",
+      "repo_id": "VA3C/TripoSR",
+      "revision": "main",
+      "local_path": "models/triposr",
+      "note": "API returned 401; may be gated/private or need auth"
+    },
+    {
+      "id": "inkling",
+      "category": "llm",
+      "source": "huggingface",
+      "repo_id": "harness-hub/Inkling-2-Mini-pi-adapted-GGUF",
+      "revision": "main",
+      "local_path": "models/inkling-2-mini-pi-adapted.Q4_K_M.gguf",
+      "note": "Config source"
+    },
+    {
+      "id": "inkling-unsloth",
+      "category": "llm",
+      "source": "huggingface",
+      "repo_id": "unsloth/Inkling-2-Mini-GGUF",
+      "revision": "main",
+      "local_path": null,
+      "note": "Download-script alternate source"
+    },
+    {
+      "id": "ultimate-svg",
+      "category": "svg_generation",
+      "source": "huggingface",
+      "repo_id": null,
+      "revision": "main",
+      "local_path": "models/ultimate-svg-metal-0.5b.Q4_K_M.gguf",
+      "note": "Source unknown; not found on HF in the download script comments"
+    },
+    {
+      "id": "ernie-svg",
+      "category": "svg_generation",
+      "source": "huggingface",
+      "repo_id": "Xylolabs/Unlimited-SVG-GGUF",
+      "revision": "main",
+      "local_path": "models/ernie-unlimited-svg-0.5b.Q4_K_M.gguf",
+      "note": "Download-script source"
+    },
+    {
+      "id": "nemotron-rerank",
+      "category": "reranker",
+      "source": "huggingface",
+      "repo_id": "NVIDIA/Nemotron-3.5-Rerank",
+      "revision": "main",
+      "local_path": "models/nemotron-3.5-rerank-1b.onnx",
+      "note": "Official repo; API returned 401; may be gated"
+    },
+    {
+      "id": "nemotron-rerank-onnx",
+      "category": "reranker",
+      "source": "huggingface",
+      "repo_id": "christianengel/Nemotron-3.5-Rerank-1B-ONNX",
+      "revision": "main",
+      "local_path": null,
+      "note": "Public ONNX alternative from the download script"
+    },
+    {
+      "id": "nemotron-parse",
+      "category": "parser",
+      "source": "huggingface",
+      "repo_id": "NVIDIA/Nemotron-3.5-Parse",
+      "revision": "main",
+      "local_path": "models/nemotron-3.5-parse.Q4_K_M.gguf",
+      "note": "Q4_K_M may not exist; report file availability"
+    },
+    {
+      "id": "qwen-embed",
+      "category": "embedding",
+      "source": "huggingface",
+      "repo_id": "Qwen/Qwen3-Embedding-0.6B",
+      "revision": "main",
+      "local_path": "models/qwen3-embedding-0.6b.onnx",
+      "note": "Safetensors only in the checked repo; ONNX conversion needed"
+    },
+    {
+      "id": "moss-tts",
+      "category": "tts",
+      "source": "huggingface",
+      "repo_id": "ayeeyokoris/MOSS-TTS-Nano-100M-SO-EN-HD",
+      "revision": "main",
+      "local_path": "models/moss-tts-nano.onnx",
+      "note": "API returned 401; may be gated; ONNX may not exist"
+    },
+    {
+      "id": "gigaam-asr",
+      "category": "asr",
+      "source": "huggingface",
+      "repo_id": "ai-sage/GigaAM-v4",
+      "revision": "main",
+      "local_path": "models/gigaam-v4.onnx",
+      "note": "Safetensors only in the checked repo; ONNX conversion needed"
+    },
+    {
+      "id": "qwen-audio",
+      "category": "audio_understanding",
+      "source": "huggingface",
+      "repo_id": "FunAudioLLM/Qwen-Audio-3.1-Jev-Tiny-Speech-Commands",
+      "revision": "main",
+      "local_path": "models/qwen-audio-3.1-tiny.Q4_K_M.gguf",
+      "note": "Config source"
+    },
+    {
+      "id": "qwen-audio-gguf",
+      "category": "audio_understanding",
+      "source": "huggingface",
+      "repo_id": "MarcoGiacobbe99/Qwen-Audio-3.1-Jev-GGUF",
+      "revision": "main",
+      "local_path": null,
+      "note": "Download-script GGUF alternate"
+    }
+  ],
+  "discover": [
+    {"category": "detection", "query": "object detection onnx", "limit": 3},
+    {"category": "svg_generation", "query": "svg", "limit": 3},
+    {"category": "reconstruction", "query": "image to 3d", "limit": 3},
+    {"category": "llm", "query": "small language model", "limit": 3},
+    {"category": "embedding", "query": "embedding onnx", "limit": 3},
+    {"category": "reranker", "query": "reranker onnx", "limit": 3},
+    {"category": "parser", "query": "document parsing", "limit": 3},
+    {"category": "tts", "query": "text-to-speech", "limit": 3, "pipeline_contains": "text-to-speech"},
+    {"category": "asr", "query": "speech recognition", "limit": 3, "pipeline_contains": "automatic-speech-recognition"},
+    {"category": "audio_understanding", "query": "audio understanding", "limit": 3}
+  ]
+}
