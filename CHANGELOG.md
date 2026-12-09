@@ -12,3 +12,13 @@
 - 16 tests pass (8 contract + 8 studio wiring).
 - Real run: YOLOv10n on `test.jpg` -> 3 detections (person 0.947, sports ball 0.922, person 0.351); manifest/execution/step records written.
 - Known gap: detector model SHA256 not recorded; broad studio remains a prototype; 3D manifest slice and phone UI are next.
+
+## 2026-12-09 — Algorithms/modules/engines foundation
+
+- Added `engines/` placement: pure algorithms, module contracts, engine registry, ordered fallback/execution.
+- Detection module: YOLOv10n ONNX primary + OpenCV contour fallback (generic boxes, no semantic classes). Forced fallback verified with the model temporarily unavailable: primary fails, contour succeeds, `fallback_used` and attempts recorded.
+- Reasoning module: deterministic planning algorithm (model-backed reasoning is an extension point, not claimed).
+- Added `main.py engines detect|plan` CLI and `tests/test_engines.py` (8 tests: ordered fallback, all-fail actionable, non-local skip, fake rejection, invalid params, real reasoning with/without detections, real detection output).
+- 24 tests pass. The real detection test skips when `test.jpg` is absent.
+- Added `docs/engines-modules.md`; updated README/plan/checkpoint.
+- Limits: contour fallback is generic and may be empty/noisy; reasoning is deterministic; detector SHA256 still missing; broad studio remains a prototype.
