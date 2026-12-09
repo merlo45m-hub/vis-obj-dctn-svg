@@ -35,9 +35,9 @@ Google AI Studio is remote. This is the local version: small, cutting-edge model
 
 ## Current build
 
-- **Working:** object detection (YOLO11n/YOLOv10n ONNX, COCO), SVG generation (ERNIE Unlimited SVG / Sico-GUI-2B GGUF), `pipeline --no-3d` detect→SVG→memory, and the smoke test. The orchestrator package and tool definitions are in place.
+- **Working:** object detection (YOLO11n/YOLOv10n ONNX, COCO), SVG generation (ERNIE Unlimited SVG / Sico-GUI-2B GGUF), `pipeline --no-3d` detect→SVG→memory, the `studio` CLI with manifest output, the code-based 3D adapter (OpenSCAD or trimesh fallback), the tool registry, and the smoke/studio tests. The orchestrator package and tool definitions are in place.
 - **Partial:** 2D→3D conversion is a stub/fails loudly when a mesh is requested; memory is a Termux mock by default (ChromaDB on Shroot); audio is partial/placeholder. The MCP client syntax error is fixed; the model downloader now refuses models without a verifiable SHA256 unless `--allow-unverified` is passed; a smoke test covers the tool registry and MCP compile. Pinned model hashes/URLs and the full app/3D paths are still owed.
-- **Next:** Phase 1 hardening is in. The next build is the studio CLI/orchestrator contract and the code-based 3D adapter (OpenSCAD/GeoFunc -> STL/GLB); the full AI Studio UI — the "what are we building today?" chat, the app/game/3D generation flows, preview/diff/iterate, and the model-router/agent registry — follows. This repo is the foundation for that surface.
+- **Next:** The studio slice is in: CLI, manifest, code-based 3D adapter, and 8 passing tests. The next checkpoint is the real model-dependent end-to-end run (YOLO/SVG/memory) and the phone UI; after that, the full AI Studio UI — the "what are we building today?" chat, the app/game/3D generation flows, preview/diff/iterate, and the model-router/agent registry — follows. This repo is the foundation for that surface.
 
 
 ## How the loop works
@@ -60,11 +60,13 @@ Google AI Studio is remote. This is the local version: small, cutting-edge model
 
 ## Repository layout
 
-- `main.py` — pipeline entry point.
-- `orchestrator/` — orchestrator loop and tool definitions.
+- `main.py` — pipeline and studio CLI entry point.
+- `orchestrator/` — orchestrator loop, studio loop/manifest, and tool definitions.
 - `detection/` — object detection.
 - `svg_gen/` — SVG/vector generation.
-- `to3d/` — 2D→3D conversion.
+- `to3d/` — 2D→3D conversion (TripoSR stub and code-based adapter).
+- `to3d/code_adapter.py` — OpenSCAD/trimesh code-based 3D fallback.
+- `orchestrator/studio.py` — studio loop and artifact manifest.
 - `memory/` — vector memory/retrieval.
 - `audio/` — audio processing.
 - `config/` — model/settings.
@@ -73,9 +75,9 @@ Google AI Studio is remote. This is the local version: small, cutting-edge model
 
 ## Status and roadmap
 
-- Status: local vision pipeline + orchestration scaffold; Phase 1 hardening is in. The next build is the studio CLI/orchestrator contract and the code-based 3D adapter (OpenSCAD/GeoFunc -> STL/GLB); the full app-level AI Studio UI follows.
+- Status: local vision pipeline + orchestration scaffold; the Phase 1 studio slice is in (CLI, manifest, code-based 3D adapter, 8 tests). The next checkpoint is the real model-dependent end-to-end run and the phone UI; the full app-level AI Studio UI follows.
 - Roadmap: chat UI ("what are we building today?") → model router/agent registry → 3D/game/app generation → preview/diff/iterate → memory/audio integration → polish.
-- Known issues: pinned model URLs/hashes, 3D/memory/audio stubs, the chat/orchestrator LLM stub, and no CI yet; the MCP syntax error and unverified downloads are fixed.
+- Known issues: pinned model URLs/hashes, the real YOLO/SVG/memory model stack, 3D/memory/audio stubs, the chat/orchestrator LLM stub, and no CI yet; the MCP syntax error, unverified downloads, studio orchestration, and the code-based 3D adapter are fixed.
 
 
 ## Local-first and privacy
