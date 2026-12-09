@@ -35,26 +35,33 @@ class StudioOrchestrator:
         from svg_gen import generate_svg
         from memory import store_memory
 
-        def register(name: str, description: str, function, properties: Dict[str, Any], required: List[str]) -> None:
+        def register(name: str, description: str, function, properties: Dict[str, Any], required: List[str], output_contract: Optional[Dict[str, Any]] = None, adapter: str = "production", fake_allowed: bool = False) -> None:
             self.tool_registry.register(Tool(
                 name=name,
                 description=description,
                 function=function,
                 parameters={"type": "object", "properties": properties, "required": required},
+                output_contract=output_contract,
+                adapter=adapter,
+                fake_allowed=fake_allowed,
             ))
 
         register("detect_objects", "Detect objects in an image", detect_objects,
                 {"image_path": {"type": "string"}, "confidence": {"type": "number", "default": 0.3}, "max_detections": {"type": "integer", "default": 10}},
-                ["image_path"])
+                ["image_path"],
+                {"kind": "json", "validate": "detections list and count"})
         register("generate_svg", "Generate SVG from a description or detected objects", generate_svg,
                 {"prompt": {"type": "string"}, "style": {"type": "string", "enum": ["auto", "metal", "unlimited"], "default": "auto"}, "width": {"type": "integer", "default": 512}, "height": {"type": "integer", "default": 512}},
-                ["prompt"])
+                ["prompt"],
+                {"kind": "svg", "validate": "non-empty svg"})
         register("convert_2d_to_3d_code", "Build a code-based 3D mesh from detections", convert_2d_to_3d_code,
                 {"input_path": {"type": "string"}, "detections": {"type": "array", "items": {"type": "object"}}, "output_format": {"type": "string", "enum": ["stl", "glb"], "default": "stl"}, "backend": {"type": "string", "enum": ["auto", "openscad", "trimesh"], "default": "auto"}, "width": {"type": "integer", "default": 512}, "height": {"type": "integer", "default": 512}, "output_dir": {"type": "string"}},
-                ["input_path", "detections"])
+                ["input_path", "detections"],
+                {"kind": "mesh", "validate": "non-empty mesh file"})
         register("store_memory", "Store a pipeline summary in local vector memory", store_memory,
                 {"content": {"type": "string"}, "metadata": {"type": "object"}},
-                ["content"])
+                ["content"],
+                {"kind": "json", "validate": "entry_id"})
 
     @staticmethod
     def _image_size(image_path: str) -> tuple[int, int]:
