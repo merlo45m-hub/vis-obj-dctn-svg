@@ -27,6 +27,7 @@ Google AI Studio is remote. This is the local version: small, cutting-edge model
 - **Orchestrator** — the brain that turns the request into a plan, selects models/tools, runs the loop, and synthesizes the result. `orchestrator/` holds the loop, manifest/execution contract, and tool definitions.
 - **Model router/registry** — picks the right local model by task (vision, code, 3D, text, audio). `config/models.yaml` and `config/settings.yaml` hold the model/settings surface.
 - **Tool/agent layer** — callable capabilities: detection, SVG generation, 3D conversion, memory/retrieval, audio, workspace/file tools. Each tool has an input schema, output contract, and adapter metadata.
+- **Engine layer** — `engines/` holds pure algorithms, capability modules, and the runtime registry/fallback. Modules reference detection/SVG/3D tools; selection and fallback are explicit.
 - **Workspace/artifact engine** — one workspace per project; files, assets, outputs, previews; the edit/check/diff loop.
 - **Local runtime** — Android/Termux + MagicDesk/Shroot for the heavier local stack; on-device inference; local vector memory; no cloud egress. `scripts/install_shroot_heavy.sh` and `scripts/download_models.py` are the intake/setup path.
 - **Pipeline** — image → detection → SVG/2D → 3D (the current core path), plus the text/tool orchestration layer.
@@ -52,7 +53,20 @@ This is a real tool slice end to end: real input → real model → real artifac
 
 `orchestrator/contract.py` builds manifests and validates them before execution. The registry validates parameters and output contracts; fake adapters are rejected in real manifests; execution stops at the first failure and keeps partial artifacts. `tests/test_contract.py` covers valid execution, unknown tool, missing dependency, invalid parameter, cycle, fake rejection, and stop-on-failure. See `docs/studio-contract.md` for the schema, failure matrix, and rules.
 
-16 tests pass: 8 contract tests and 8 studio-loop tests. The studio-loop tests use fake tools and are **wiring checks, not product tests**.
+24 tests pass: 8 contract tests, 8 studio-loop wiring tests, and 8 engine tests. The studio-loop tests are wiring checks, not product tests.
+
+### Algorithms, modules, and engines
+
+`engines/` is the proper place for reusable algorithms, capability modules, and runtime engines. `engines/algorithms/` has pure planning/policy; `engines/modules/` has detection/reasoning contracts; `engines/registry.py` + `fallback.py` do deterministic selection and ordered fallback. The detection module uses YOLOv10n ONNX as primary and OpenCV contours as a real but generic fallback (boxes labeled `object`, no semantic classes). The reasoning module uses a deterministic planner; model-backed reasoning is an extension point, not claimed.
+
+Verified:
+
+- Primary: `engines detect test.jpg` selects `yolov10n_onnx`, 3 detections, no fallback.
+- Forced fallback: with the model temporarily unavailable, primary fails and `contour_objects` succeeds; the record shows `fallback_used: true` and both attempts. The model is restored.
+- Plan: with 3 detections, `engines plan` produces a 6-step deterministic plan including a detect step.
+- Limits: the contour fallback is generic and may be empty/noisy; it is an availability fallback, not a quality upgrade. Reasoning is deterministic, not model-backed.
+
+See `docs/engines-modules.md` for contracts, the fallback procedure, the improvement loop, and limits.
 
 ### Prototype: broad studio loop
 
@@ -84,6 +98,10 @@ venv/bin/python main.py detect-manifest test.jpg --out output/real-test --json
 # Real detector smoke test (no manifest)
 venv/bin/python scripts/real_detection_smoke.py test.jpg --out output/real-smoke.json
 
+# Engine/module execution: primary, forced fallback, reasoning plan
+venv/bin/python main.py engines detect test.jpg --out output/engine --json
+venv/bin/python main.py engines plan --request "build a 3D player with a score screen" --detections output/engine/detections.json
+
 # Prototype broad loop (uses the real tool adapters where available)
 venv/bin/python main.py studio test.jpg --prompt "make a scene" --no-memory
 
@@ -91,7 +109,7 @@ venv/bin/python main.py studio test.jpg --prompt "make a scene" --no-memory
 venv/bin/python -m pytest -q
 ```
 
-The broad `studio` loop is not the same as `detect-manifest`; use the latter for the verified first slice.
+The broad `studio` loop is not the same as `detect-manifest` or `engines`; use those for the verified paths.
 
 ## Manifest contract (short)
 
@@ -112,7 +130,11 @@ A manifest is immutable and explicit: request id, intent, workspace, `test_mode`
 - `orchestrator/` — orchestrator loop, studio loop, manifest/execution contract, and tool definitions.
 - `orchestrator/contract.py` — manifest build/validation/execution.
 - `orchestrator/tools.py` — tool registry, schemas, output contracts, fake metadata.
-- `detection/` — object detection.
+- `engines/` — algorithms, modules, registry/fallback for model/tool/reasoning execution.
+- `engines/algorithms/` — pure planning and selection/fallback policy.
+- `engines/modules/` — detection and reasoning module contracts.
+- `detection/` — object detection, including the contour fallback.
+- `detection/contours.py` — OpenCV generic contour fallback.
 - `svg_gen/` — SVG/vector generation.
 - `to3d/` — 2D→3D conversion (TripoSR stub and code-based adapter).
 - `to3d/code_adapter.py` — OpenSCAD/trimesh code-based 3D fallback.
@@ -122,15 +144,17 @@ A manifest is immutable and explicit: request id, intent, workspace, `test_mode`
 - `config/` — model/settings.
 - `scripts/` — model download, Shroot install, MCP pipeline server, real detector smoke.
 - `docs/studio-contract.md` — manifest/tool/execution contract.
+- `docs/engines-modules.md` — algorithms/modules/engines architecture, fallback procedure, improvement loop.
 - `tests/test_contract.py` — manifest/execution contract tests.
+- `tests/test_engines.py` — engine ordering/fallback/reasoning/detection tests.
 - `tests/test_studio.py` — broad loop wiring tests (fake tools).
 - `requirements.txt` — Python dependencies.
 
 ## Status and roadmap
 
-- Status: real detection slice verified through the manifest/execution contract (3 detections on a real image); 16 tests passing (8 contract + 8 wiring). The broad studio loop and code-based 3D adapter are prototypes; the phone UI and the full app-level AI Studio surface follow.
-- Roadmap: real 3D slice (real detections → manifest → mesh) → SVG/LLM/memory model runs → phone UI → full studio flows → preview/diff/iterate.
-- Known issues: pinned model hashes not recorded; broad studio not manifest-driven; TripoSR/LLM/memory/audio partial; broad studio dependencies and real SVG/LLM/memory runs unverified; no CI yet; the contract/fake/stop behavior is tested, while the product claim is only the detection slice.
+- Status: real detection slice verified through the manifest/execution contract (3 detections on a real image); engine layer verified with primary YOLO, forced contour fallback, and deterministic planning; 24 tests passing (8 contract + 8 wiring + 8 engine). The broad studio loop and code-based 3D adapter are prototypes; the phone UI and the full app-level AI Studio surface follow.
+- Roadmap: evaluation harness and manifest integration for engine selection → real 3D slice (real detections → manifest → mesh) → SVG/LLM/memory model runs → phone UI → full studio flows → preview/diff/iterate.
+- Known issues: pinned model hashes not recorded; contour fallback is generic and may be empty/noisy; reasoning is deterministic, not model-backed; broad studio not manifest-driven; TripoSR/LLM/memory/audio partial; broad studio dependencies and real SVG/LLM/memory runs unverified; no CI yet; the contract/fake/stop/engine behavior is tested, while the product claim is only the detection slice.
 
 ## Local-first and privacy
 
