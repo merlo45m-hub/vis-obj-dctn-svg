@@ -36,8 +36,8 @@ Google AI Studio is remote. This is the local version: small, cutting-edge model
 ## Current build
 
 - **Working:** object detection (YOLO11n/YOLOv10n ONNX, COCO), SVG generation (ERNIE Unlimited SVG / Sico-GUI-2B GGUF), `pipeline --no-3d` detect→SVG→memory, and the smoke test. The orchestrator package and tool definitions are in place.
-- **Partial:** 2D→3D conversion is a stub/fails loudly when a mesh is requested; memory is a Termux mock by default (ChromaDB on Shroot); audio is partial/placeholder. The MCP client script has a syntax error (`args.3d`), and the model downloader has placeholder hashes/commented models. No tests/CI yet.
-- **Next:** the full AI Studio UI — the "what are we building today?" chat, the app/game/3D generation flows, preview/diff/iterate, and the model-router/agent registry. This repo is the foundation for that surface.
+- **Partial:** 2D→3D conversion is a stub/fails loudly when a mesh is requested; memory is a Termux mock by default (ChromaDB on Shroot); audio is partial/placeholder. The MCP client syntax error is fixed; the model downloader now refuses models without a verifiable SHA256 unless `--allow-unverified` is passed; a smoke test covers the tool registry and MCP compile. Pinned model hashes/URLs and the full app/3D paths are still owed.
+- **Next:** Phase 1 hardening is in. The next build is the studio CLI/orchestrator contract and the code-based 3D adapter (OpenSCAD/GeoFunc -> STL/GLB); the full AI Studio UI — the "what are we building today?" chat, the app/game/3D generation flows, preview/diff/iterate, and the model-router/agent registry — follows. This repo is the foundation for that surface.
 
 
 ## How the loop works
@@ -73,9 +73,9 @@ Google AI Studio is remote. This is the local version: small, cutting-edge model
 
 ## Status and roadmap
 
-- Status: local vision pipeline + orchestration scaffold; the full app-level AI Studio surface is the next build.
+- Status: local vision pipeline + orchestration scaffold; Phase 1 hardening is in. The next build is the studio CLI/orchestrator contract and the code-based 3D adapter (OpenSCAD/GeoFunc -> STL/GLB); the full app-level AI Studio UI follows.
 - Roadmap: chat UI ("what are we building today?") → model router/agent registry → 3D/game/app generation → preview/diff/iterate → memory/audio integration → polish.
-- Known issues: MCP client syntax (`args.3d`), model URLs/hashes, 3D/memory/audio stubs, no tests/CI.
+- Known issues: pinned model URLs/hashes, 3D/memory/audio stubs, the chat/orchestrator LLM stub, and no CI yet; the MCP syntax error and unverified downloads are fixed.
 
 
 ## Local-first and privacy
