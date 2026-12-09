@@ -260,12 +260,47 @@ def _check_pinned(entry: dict, state: dict, token: str | None) -> dict:
     return record
 
 
+def _model_size(base: dict) -> tuple[float | None, float | None, str]:
+    """Return (params_b, size_gb, basis) from HF metadata.
+
+    safetensors carries an exact parameter count. GGUF repos expose a file
+    total, not parameter counts, so the size is a repo-size proxy.
+    """
+    safetensors = base.get("safetensors") or {}
+    parameters = safetensors.get("parameters") or {}
+    params = safetensors.get("total")
+    if params is None:
+        numeric = [v for v in parameters.values() if isinstance(v, (int, float))]
+        params = sum(numeric) if numeric else None
+    gguf = base.get("gguf") or {}
+    storage = base.get("usedStorage")
+    gguf_total = gguf.get("totalFileSize") or gguf.get("total")
+    size_bytes = None
+    if isinstance(storage, (int, float)) and storage > 0:
+        size_bytes = storage
+    if isinstance(gguf_total, (int, float)) and gguf_total > 0:
+        size_bytes = max(size_bytes or 0, gguf_total)
+    params_b = params / 1_000_000_000 if isinstance(params, (int, float)) and params > 0 else None
+    size_gb = size_bytes / 1_000_000_000 if isinstance(size_bytes, (int, float)) and size_bytes > 0 else None
+    if params_b is not None:
+        basis = "safetensors"
+    elif size_gb is not None:
+        basis = "repo/gguf"
+    else:
+        basis = "unknown"
+    return params_b, size_gb, basis
+
+
 def _check_discover(query: dict, state: dict, token: str | None) -> dict:
     category = query.get("category")
     search = query.get("query", "")
     limit = int(query.get("limit", 3))
+    sort = query.get("sort", "downloads")
+    direction = query.get("direction", "-1")
+    max_params_b = query.get("max_params_b")
+    max_storage_gb = query.get("max_storage_gb")
     url = "https://huggingface.co/api/models?" + urllib.parse.urlencode(
-        {"search": search, "limit": limit, "sort": "downloads", "direction": "-1"}
+        {"search": search, "limit": limit, "sort": sort, "direction": direction}
     )
     results, error = _http_json(url, token)
     if error:
@@ -280,16 +315,25 @@ def _check_discover(query: dict, state: dict, token: str | None) -> dict:
             continue
         full, full_error = _http_json(f"https://huggingface.co/api/models/{model_id}", token)
         base = full if full else item
+        params_b, size_gb, size_basis = _model_size(base)
+        if max_params_b is not None and params_b is not None and params_b > max_params_b:
+            continue
+        if max_storage_gb is not None and params_b is None and size_gb is not None and size_gb > max_storage_gb:
+            continue
         candidate = {
             "id": model_id,
             "downloads": base.get("downloads") if full else item.get("downloads"),
             "likes": base.get("likes") if full else item.get("likes"),
+            "created_at": base.get("createdAt") or item.get("createdAt"),
             "last_modified": base.get("lastModified") or item.get("lastModified"),
             "pipeline_tag": base.get("pipeline_tag") or item.get("pipeline_tag"),
             "library_name": base.get("library_name") or item.get("library_name"),
             "gated": base.get("gated"),
             "private": base.get("private"),
             "file_count": len(base.get("siblings") or []) if full else None,
+            "params_b": params_b,
+            "size_gb": size_gb,
+            "size_basis": size_basis,
             "tags": (base.get("tags") or [])[:20],
             "new": model_id not in seen,
         }
@@ -362,11 +406,20 @@ def _print_report(report: dict, quiet: bool) -> None:
             for candidate in item_candidates:
                 if quiet and not candidate.get("new"):
                     continue
+                params_text = (
+                    f"{candidate['params_b']:.2f}B"
+                    if candidate.get("params_b") is not None else "unknown"
+                )
+                size_text = (
+                    f"{candidate['size_gb']:.2f}GB"
+                    if candidate.get("size_gb") is not None else "unknown"
+                )
                 print(
                     f"  {candidate['id']} | dl={candidate.get('downloads')} | likes={candidate.get('likes')} "
-                    f"| last={candidate.get('last_modified')} | pipe={candidate.get('pipeline_tag')} "
-                    f"| lib={candidate.get('library_name')} | gated={candidate.get('gated')} "
-                    f"| new={candidate.get('new')}")
+                    f"| last={candidate.get('last_modified')} | created={candidate.get('created_at') or '-'} "
+                    f"| params={params_text} | size={size_text} ({candidate.get('size_basis') or '?'}) "
+                    f"| pipe={candidate.get('pipeline_tag')} | lib={candidate.get('library_name')} "
+                    f"| gated={candidate.get('gated')} | new={candidate.get('new')}")
                 if candidate.get("error"):
                     print(f"    error: {candidate['error']}")
 
