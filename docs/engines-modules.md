@@ -57,7 +57,23 @@ Any new model/tool/reasoning engine should pass the tool-evaluation gate before 
 5. Pilot additively: register alongside the current path, pin the version, keep the old path; replace only when the threshold is met on real targets.
 6. Record the chosen engine, fallback reason, and quality; keep the old path for rollback.
 
-The next increment is an evaluation harness that runs these checks against the real modules and records results, then wiring the engine choice into the manifest/execution path so a plan can name the module/engine and fall back without changing the tool contract.
+The evaluation harness and manifest module steps are implemented below.
+
+- Tests: 32 passing (16 prior contract/studio wiring + 8 engine tests + 6 manifest-engine tests + 2 evaluation-harness tests). The real detection test skips when `test.jpg` is absent; the evaluation fallback gate is tested with fake engines, and the real suite is run separately.
+
+## Evaluation harness and manifest module steps (2026-12-09)
+
+- `engines/evaluation.py` runs cases through modules/engines and records engine, fallback, attempts, latency, and capability. A semantic case with `require_primary=True` fails if a fallback produced the result; an availability case with `require_primary=False` may pass on a fallback.
+- Real run: normal `engines evaluate` is 3/3 (YOLO semantic, detection availability, reasoning plan). With the model temporarily unavailable it is 2/3: `detection_primary_semantic` FAILs on `contour_objects` fallback, `detection_fallback_availability` PASSes, and reasoning still passes. This is the gate working: the fallback is not accepted as a semantic equivalent.
+- Manifest module steps: `build_module_manifest`, `validate_manifest(..., engine_registry=...)`, and `execute_manifest(..., engine_registry=...)` support `{"module": "detection"}` steps. Step records include the chosen engine, `fallback_used`, fallback reason, and every attempt. `python main.py detect-engine-manifest test.jpg` executes detection as a module step.
+- Real manifest run: primary selects `yolov10n_onnx`; with the model temporarily unavailable it succeeds on `contour_objects` with `fallback_used: true` and both attempts recorded; the model is restored.
+- Tests: 32 (24 prior + 6 manifest-engine + 2 evaluation-gate).
+
+Limits: the default evaluation suite uses `test.jpg`; custom cases/CI are next. Reasoning is deterministic planning, not model-backed. The contour fallback is generic and may be empty/noisy.
+
+## Next increment
+
+Add custom evaluation cases/CI, wire evaluation reports into the manifest/plan, then more modules and model-backed reasoning. The real 3D slice and phone UI remain after that.
 
 ## Limits
 
@@ -73,7 +89,9 @@ The next increment is an evaluation harness that runs these checks against the r
 cd /root/vis-obj-dctn-svg
 venv/bin/python main.py engines detect test.jpg --out output/engine-primary --json
 venv/bin/python main.py engines plan --request "build a 3D player with a score screen" --detections output/engine-primary/detections.json
+venv/bin/python main.py engines evaluate --image test.jpg --out output/evaluation
+venv/bin/python main.py detect-engine-manifest test.jpg --out output/engine-manifest
 venv/bin/python -m pytest -q
 ```
 
-Forced fallback: move `models/yolov10n.onnx` aside, rerun `engines detect`, restore it. Check `fallback_used: true`, the failed/succeeded attempts, and the generic `object` result.
+Forced fallback: move `models/yolov10n.onnx` aside, rerun `engines evaluate` and `detect-engine-manifest`, restore it. The evaluation should drop to 2/3 with the semantic case failing on the fallback; the manifest should still succeed on `contour_objects` with `fallback_used: true`. Check those records before restoring the model.
