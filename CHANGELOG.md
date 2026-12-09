@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-09 — HF token and daily 1B mobile radar
+
+- Added `_model_size` to the watcher: safetensors metadata gives exact parameter counts; GGUF/unknown-size repos fall back to repo size. Added 10 new-release queries sorted by `createdAt` and a 1.0B / 1.5GB cap across all 20 radar queries.
+- First run with the supplied token: 20 queries, 12 candidates, 6 new. The six are a mobile face-embedding ONNX (size/params unknown) and five rerankers, including a 0.12B/0.38GB turath-dalil model and 1.36GB/0.59GB/0.17GB/0.15GB bge/KURE/ettin ONNX repos. The 0.12B model is the only exact-parameter-count hit; the rest are small by repo size or have unknown counts.
+- Token stored at `/root/secrets/hf_token` mode 0600 and used by the watcher. The three previously 401 pinned repos still return 404 with this token, so it does not grant access to them.
+- Daily radar job `1251456d1d0d` renamed `model-watch-daily` at 08:00; pinned job `6b01c7d9bf19` every 6h. No auto-download; GGUF parameter counts are not exposed, so the size cap is a proxy.
+
 ## 2026-12-09 — Model watch and cron
 
 - Added `scripts/model_watch.py` and `config/model_watch.json`: pinned HF/GitHub source checks with state, updates/auth-required/errors/no-source, and a category candidate radar with optional pipeline filters. The watcher is stdlib-only, never downloads, and supports `--quiet` for cron. Reports/state are local and gitignored.
