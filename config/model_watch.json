@@ -129,15 +129,25 @@
     }
   ],
   "discover": [
-    {"category": "detection", "query": "object detection onnx", "limit": 3},
-    {"category": "svg_generation", "query": "svg", "limit": 3},
-    {"category": "reconstruction", "query": "image to 3d", "limit": 3},
-    {"category": "llm", "query": "small language model", "limit": 3},
-    {"category": "embedding", "query": "embedding onnx", "limit": 3},
-    {"category": "reranker", "query": "reranker onnx", "limit": 3},
-    {"category": "parser", "query": "document parsing", "limit": 3},
-    {"category": "tts", "query": "text-to-speech", "limit": 3, "pipeline_contains": "text-to-speech"},
-    {"category": "asr", "query": "speech recognition", "limit": 3, "pipeline_contains": "automatic-speech-recognition"},
-    {"category": "audio_understanding", "query": "audio understanding", "limit": 3}
+    {"category": "detection", "query": "object detection onnx", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "svg_generation", "query": "svg", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "reconstruction", "query": "image to 3d", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "llm", "query": "small language model", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "embedding", "query": "embedding onnx", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "reranker", "query": "reranker onnx", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "parser", "query": "document parsing", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "tts", "query": "text-to-speech", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5, "pipeline_contains": "text-to-speech"},
+    {"category": "asr", "query": "speech recognition", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5, "pipeline_contains": "automatic-speech-recognition"},
+    {"category": "audio_understanding", "query": "audio understanding", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "llm", "query": "small language model mobile", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "tts", "query": "text-to-speech mobile", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5, "pipeline_contains": "text-to-speech"},
+    {"category": "asr", "query": "speech recognition mobile", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5, "pipeline_contains": "automatic-speech-recognition"},
+    {"category": "audio_understanding", "query": "audio understanding mobile", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "detection", "query": "object detection onnx mobile", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "reconstruction", "query": "image to 3d small", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "svg_generation", "query": "svg generation", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "embedding", "query": "embedding onnx mobile", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "reranker", "query": "reranker onnx", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "parser", "query": "document parsing mobile", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5}
   ]
 }
