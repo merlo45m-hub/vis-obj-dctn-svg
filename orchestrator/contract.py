@@ -119,6 +119,40 @@ def build_module_manifest(
     )
 
 
+def build_evaluation_manifest(
+    suite: str,
+    image: str,
+    workspace: str | Path,
+    request_id: Optional[str] = None,
+    request: Optional[str] = None,
+    test_mode: bool = False,
+    report_path: str = "evaluation.json",
+) -> Dict[str, Any]:
+    """Build a manifest with an evaluation-gate step."""
+    spec = {"suite": suite, "image": image, "report_path": report_path}
+    expected = {
+        "kind": "json",
+        "path": report_path,
+        "validate": "report passed==total",
+    }
+    steps = [
+        {
+            "id": "evaluate",
+            "evaluate": spec,
+            "depends_on": [],
+            "expected_artifact": expected,
+        }
+    ]
+    return build_manifest(
+        request=request or f"Evaluate {suite}",
+        intent="evaluation",
+        steps=steps,
+        workspace=workspace,
+        request_id=request_id,
+        test_mode=test_mode,
+    )
+
+
 def _validate_arguments(tool, arguments: Dict[str, Any]) -> List[str]:
     """Check manifest arguments against the tool schema."""
     properties = tool.parameters.get("properties", {})
@@ -203,7 +237,7 @@ def validate_manifest(
     index_by_id: Dict[str, int] = {}
     for index, step in enumerate(manifest.get("steps", [])):
         label = step.get("id") or f"step[{index}]"
-        for key in ("id", "params", "depends_on", "expected_artifact"):
+        for key in ("id", "depends_on", "expected_artifact"):
             if key not in step:
                 errors.append(f"Step {label} missing {key}")
         if "id" in step:
@@ -213,10 +247,23 @@ def validate_manifest(
             index_by_id[step["id"]] = index
         has_tool = "tool" in step
         has_module = "module" in step
-        if has_tool == has_module:
-            errors.append(f"Step {label} needs exactly one of tool or module")
+        has_evaluate = "evaluate" in step
+        if sum((has_tool, has_module, has_evaluate)) != 1:
+            errors.append(f"Step {label} needs exactly one of tool, module, or evaluate")
             continue
-        if has_module:
+        if ("tool" in step or "module" in step) and "params" not in step:
+            errors.append(f"Step {label} missing params")
+            continue
+        if has_evaluate:
+            spec = step["evaluate"]
+            if not isinstance(spec, dict):
+                errors.append(f"Step {label} evaluate spec must be an object")
+                continue
+            if not (spec.get("suite") or spec.get("cases")):
+                errors.append(f"Step {label} evaluate step needs suite or cases")
+                continue
+            contract = {"kind": "json", "validate": "report passed==total"}
+        elif has_module:
             if engine_registry is None:
                 errors.append(f"Step {label} module step requires an engine registry")
                 continue
@@ -349,9 +396,12 @@ async def execute_manifest(
     (workdir / "steps").mkdir(parents=True, exist_ok=True)
 
     has_module_steps = any("module" in step for step in manifest.get("steps", []))
-    if has_module_steps:
+    has_evaluate_steps = any("evaluate" in step for step in manifest.get("steps", []))
+    if has_module_steps or has_evaluate_steps:
         from engines.base import FallbackPolicy
-        from engines.fallback import execute_module
+
+        if has_module_steps:
+            from engines.fallback import execute_module
 
         policy = policy or FallbackPolicy()
 
@@ -379,6 +429,41 @@ async def execute_manifest(
     run_errors: List[str] = []
     for step in manifest["steps"]:
         started = time.perf_counter()
+        if "evaluate" in step:
+            from engines.evaluation import load_cases, run_evaluation, write_evaluation_report
+
+            spec = step["evaluate"]
+            cases = load_cases(spec.get("suite") or spec.get("cases"), default_image=spec.get("image", "test.jpg"))
+            report = await run_evaluation(cases, engine_registry, registry, policy)
+            report_path = workdir / spec.get("report_path", "evaluation.json")
+            write_evaluation_report(report, str(report_path))
+            record = {
+                "id": step["id"],
+                "evaluate": spec,
+                "status": "succeeded" if report.failed == 0 else "failed",
+                "engine": None,
+                "fallback_used": False,
+                "fallback_reason": None,
+                "attempts": [],
+                "duration_s": round(time.perf_counter() - started, 3),
+                "data": report.to_dict(),
+                "error": None if report.failed == 0 else f"{report.failed} evaluation case(s) failed",
+            }
+            step_records.append(record)
+            (workdir / "steps" / f"{step['id']}.json").write_text(
+                json.dumps(record, indent=2), encoding="utf-8"
+            )
+            if report.failed:
+                run_errors.append(f"{step['id']} (evaluation): {record['error']}")
+                break
+            artifacts[step["id"]] = str(report_path)
+            ok, verify_error = _verify_artifact(step, workdir)
+            if not ok:
+                record["status"] = "failed"
+                record["error"] = verify_error
+                run_errors.append(f"{step['id']} (evaluation): {verify_error}")
+                break
+            continue
         if "module" in step:
             module_result = await execute_module(
                 step["module"],
