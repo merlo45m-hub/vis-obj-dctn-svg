@@ -24,10 +24,10 @@ Reports go to `reports/model_watch_latest.json`; state goes to `reports/model_wa
 14 entries:
 
 - 10 unchanged/public: GitHub YOLOv10n v1.1, harness-hub Inkling, unsloth Inkling alternate, Xylolabs Unlimited SVG, Christian Engel Nemotron rerank ONNX, NVIDIA Nemotron Parse, Qwen3 Embedding, GigaAM ASR, FunAudioLLM Qwen Audio, and Marco Giacobbe Qwen Audio GGUF.
-- 3 `auth_required`/404: `VA3C/TripoSR`, `NVIDIA/Nemotron-3.5-Rerank`, and `ayeeyokoris/MOSS-TTS-Nano-100M-SO-EN-HD`. The supplied token still returns 404 for these, so it does not grant access.
+- 3 fresh baselines: `tripo-fp16-fresh` (`fastforks/triposr-fp16`, released 2026-12-08, ~0.84GB), `bge-reranker-onnx-fresh` (`JLCorchero/bge-reranker-v2-m3-onnx-int8`, released 2026-12-07, ~1.36GB), and `hn-voice-en-indian-fresh` (`hereandnowai/hn-voice-indian-english`, released 2026-12-04, ~0.14GB). These replace the three old 404 entries; they are not downloaded.
 - 1 `no_source`: `ultimate-svg`; the source is unknown/not found in the download-script comments.
 
-The first daily radar run: 20 queries, 12 candidates, 6 new. The six new candidates are a mobile face-embedding ONNX (size/params unknown) and five rerankers: a 1.36GB bge-reranker ONNX repo, a 0.12B/0.38GB turath-dalil reranker, a 0.15GB KURE reranker, a 0.17GB ettin reranker, and a 0.59GB bge-reranker ONNX repo. The 0.12B model is the only one with an exact parameter count; the others are small by repo size, with some parameter counts unknown. The daily cron job `1251456d1d0d` (renamed `model-watch-daily`) runs at 08:00 and delivers only new candidates; the pinned job `6b01c7d9bf19` runs every 6h. No auto-download.
+The pinned check now reports 14 entries, 0 auth_required, 0 errors, and 1 no_source. The fresh alternatives are public and valid; the daily radar still runs separately.
 
 ## Daily 1B mobile radar
 
@@ -42,7 +42,7 @@ Public metadata checks work without a token. To track or access the 404/401 repo
 /root/secrets/hf_token
 ```
 
-The watcher reads them but never prints the token. The supplied token is at `/root/secrets/hf_token` with mode 0600 and was used for the first daily radar run. The three repos still return 404, so this token does not grant access to them; they may be gated/private or need a token with access. Do not paste the token in chat; store it in the VPS secret store or one of the paths above and rerun.
+The watcher reads them but never prints the token. The supplied token is at `/root/secrets/hf_token` with mode 0600 and was used for the first daily radar run. The three old blocked entries were replaced with fresh public alternatives, so there is no 404 for them; `ultimate-svg` still has no source. Do not paste the token in chat; store it in the VPS secret store or one of the paths above and rerun.
 
 ## Cron
 
@@ -61,7 +61,7 @@ Cron jobs: pinned `6b01c7d9bf19` (next 20:37), daily radar `1251456d1d0d` / `mod
 - Gated/private repos need a token with access; a 404/401 may still mean the token lacks access.
 - GGUF metadata does not expose parameter counts; the 1.5GB cap is a repository-size proxy for GGUF/unknown-size repos, not a parameter count.
 - `ultimate-svg` has no known source; the pinned config needs a repo/URL before it can be tracked.
-- Detector SHA256 is still unrecorded; the watcher checks the GitHub release, not model provenance.
+- The fresh TTS alternative is Indian English, not neutral English/Spanish; the fresh 3D and reranker are candidates, not downloaded models. Detector SHA256 is still unrecorded; the watcher checks the GitHub release, not model provenance.
 - The watcher is not covered by the pytest suite; it was verified by manual pinned/discover runs, quiet runs, and the cron smoke delivery.
 
 ## Verification
