@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-09 — Fresh alternatives for the three blocked entries
+
+- Replaced `VA3C/TripoSR`, `NVIDIA/Nemotron-3.5-Rerank`, and `ayeeyokoris/MOSS-TTS-Nano-100M-SO-EN-HD` with `fastforks/triposr-fp16` (released 2026-12-08, ~0.84GB), `JLCorchero/bge-reranker-v2-m3-onnx-int8` (2026-12-07, ~1.36GB), and `hereandnowai/hn-voice-indian-english` (2026-12-04, ~0.14GB).
+- Pinned check: 14 entries, 0 `auth_required`, 0 errors, 1 `no_source` (`ultimate-svg`). The three new entries are public and valid; they are not downloaded. The fresh TTS is Indian English; the 3D/reranker are candidates, not local models.
+
 ## 2026-12-09 — HF token and daily 1B mobile radar
 
 - Added `_model_size` to the watcher: safetensors metadata gives exact parameter counts; GGUF/unknown-size repos fall back to repo size. Added 10 new-release queries sorted by `createdAt` and a 1.0B / 1.5GB cap across all 20 radar queries.
