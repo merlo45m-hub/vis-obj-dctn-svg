@@ -9,6 +9,7 @@ doubles only and require test_mode.
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from pathlib import Path
@@ -75,6 +76,72 @@ def build_detect_manifest(
         steps=steps,
         workspace=workspace,
         request_id=request_id,
+    )
+
+
+def build_detect_3d_manifest(
+    image_path: str | Path,
+    workspace: str | Path,
+    *,
+    confidence: float = 0.25,
+    max_detections: int = 10,
+    output_format: str = "glb",
+    backend: str = "trimesh",
+    width: Optional[int] = None,
+    height: Optional[int] = None,
+    request_id: Optional[str] = None,
+    request: Optional[str] = None,
+    test_mode: bool = False,
+) -> Dict[str, Any]:
+    """Build a detect -> code-based 3D manifest with output references."""
+    workspace = Path(workspace)
+    image_path = Path(image_path)
+    if width is None or height is None:
+        width, height = _image_size(image_path)
+    source_stem = image_path.stem
+    steps = [
+        {
+            "id": "detect",
+            "tool": "detect_objects",
+            "params": {
+                "image_path": str(image_path),
+                "confidence": confidence,
+                "max_detections": max_detections,
+            },
+            "depends_on": [],
+            "expected_artifact": {
+                "kind": "json",
+                "path": "detections.json",
+                "validate": "detections list and count",
+            },
+        },
+        {
+            "id": "model",
+            "tool": "convert_2d_to_3d_code",
+            "params": {
+                "input_path": str(image_path),
+                "detections": "${steps.detect.data.detections}",
+                "output_format": output_format,
+                "backend": backend,
+                "width": width,
+                "height": height,
+                "output_dir": str(workspace),
+            },
+            "depends_on": ["detect"],
+            "expected_artifact": {
+                "kind": "mesh",
+                "path": f"{source_stem}_code.{output_format}",
+                "validate": "non-empty mesh file",
+            },
+        },
+    ]
+    return build_manifest(
+        request=request or f"Detect and build code-based 3D from {image_path}",
+        intent="3d",
+        steps=steps,
+        workspace=workspace,
+        request_id=request_id,
+        test_mode=test_mode,
     )
 
 
@@ -220,6 +287,106 @@ def _validate_module_params(module, arguments: Dict[str, Any]) -> List[str]:
     return errors
 
 
+def _image_size(image_path: str | Path) -> tuple[int, int]:
+    try:
+        from PIL import Image
+
+        with Image.open(image_path) as image:
+            return int(image.width), int(image.height)
+    except Exception:
+        return 512, 512
+
+
+_REF_RE = re.compile(r"\$\{steps\.([A-Za-z0-9_]+)\.data\.([A-Za-z0-9_.\[\]]+)\}")
+
+
+def _lookup_path(data: Any, path: str) -> Any:
+    current = data
+    for part in path.replace("[", ".").replace("]", ".").split("."):
+        if not part:
+            continue
+        if isinstance(current, dict):
+            current = current.get(part)
+        elif isinstance(current, list):
+            try:
+                current = current[int(part)]
+            except (ValueError, IndexError):
+                return None
+        else:
+            return None
+    return current
+
+
+def _collect_refs(
+    value: Any,
+    found: Optional[List[tuple[str, str, str]]] = None,
+) -> List[tuple[str, str, str]]:
+    if found is None:
+        found = []
+    if isinstance(value, str):
+        for match in _REF_RE.finditer(value):
+            found.append((match.group(1), match.group(2), match.group(0)))
+    elif isinstance(value, dict):
+        for item in value.values():
+            _collect_refs(item, found)
+    elif isinstance(value, list):
+        for item in value:
+            _collect_refs(item, found)
+    return found
+
+
+def _placeholder_for_type(expected: Optional[str]) -> Any:
+    if expected == "array":
+        return []
+    if expected == "object":
+        return {}
+    if expected in ("integer", "number"):
+        return 0
+    if expected == "boolean":
+        return False
+    return ""
+
+
+def _sanitize_refs(value: Any, properties: Dict[str, Any]) -> Any:
+    """Replace manifest references with schema-typed placeholders for validation."""
+    if isinstance(value, dict):
+        sanitized: Dict[str, Any] = {}
+        for key, item in value.items():
+            expected = (properties.get(key) or {}).get("type")
+            if isinstance(item, str) and _REF_RE.fullmatch(item):
+                sanitized[key] = _placeholder_for_type(expected)
+            elif isinstance(item, (dict, list)):
+                sanitized[key] = _sanitize_refs(item, properties if isinstance(item, dict) else {})
+            else:
+                sanitized[key] = item
+        return sanitized
+    if isinstance(value, list):
+        return [_sanitize_refs(item, {}) for item in value]
+    return value
+
+
+def _resolve_refs(value: Any, outputs: Dict[str, Any]) -> Any:
+    """Resolve ${steps.<id>.data.<path>} references against step outputs."""
+    if isinstance(value, str):
+        match = _REF_RE.fullmatch(value)
+        if match:
+            step_id, path = match.group(1), match.group(2)
+            if step_id not in outputs:
+                raise ManifestError(f"Cannot resolve reference to unknown step: {step_id}")
+            resolved = _lookup_path(outputs[step_id], path)
+            if resolved is None:
+                raise ManifestError(f"Cannot resolve reference: {value}")
+            return resolved
+        if _REF_RE.search(value):
+            raise ManifestError(f"Unsupported partial reference: {value}")
+        return value
+    if isinstance(value, dict):
+        return {key: _resolve_refs(item, outputs) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_resolve_refs(item, outputs) for item in value]
+    return value
+
+
 def validate_manifest(
     manifest: Dict[str, Any],
     registry: ToolRegistry,
@@ -254,6 +421,12 @@ def validate_manifest(
         if ("tool" in step or "module" in step) and "params" not in step:
             errors.append(f"Step {label} missing params")
             continue
+        if "tool" in step or "module" in step:
+            for ref_step, _ref_path, _ref_text in _collect_refs(step.get("params") or {}):
+                if ref_step not in index_by_id:
+                    errors.append(f"Step {label} references unknown step: {ref_step}")
+                elif ref_step not in (step.get("depends_on") or []):
+                    errors.append(f"Step {label} references {ref_step} but does not depend on it")
         if has_evaluate:
             spec = step["evaluate"]
             if not isinstance(spec, dict):
@@ -273,7 +446,8 @@ def validate_manifest(
                 continue
             if module.fake_allowed and not allow_fake:
                 errors.append(f"Fake module in real manifest: {step['module']}")
-            errors.extend(_validate_module_params(module, step.get("params") or {}))
+            properties = module.input_schema.get("properties", {})
+            errors.extend(_validate_module_params(module, _sanitize_refs(step.get("params") or {}, properties)))
             contract = module.output_contract or {}
         else:
             tool = registry.get(step["tool"])
@@ -282,7 +456,8 @@ def validate_manifest(
                 continue
             if tool.adapter == "fake" and not allow_fake:
                 errors.append(f"Fake tool in real manifest: {step['tool']}")
-            errors.extend(_validate_arguments(tool, step.get("params") or {}))
+            properties = tool.parameters.get("properties", {})
+            errors.extend(_validate_arguments(tool, _sanitize_refs(step.get("params") or {}, properties)))
             contract = tool.output_contract or {}
         for dep in step.get("depends_on") or []:
             if dep not in ids:
@@ -427,6 +602,7 @@ async def execute_manifest(
     step_records: List[Dict[str, Any]] = []
     artifacts: Dict[str, Any] = {}
     run_errors: List[str] = []
+    step_outputs: Dict[str, Any] = {}
     for step in manifest["steps"]:
         started = time.perf_counter()
         if "evaluate" in step:
@@ -463,11 +639,34 @@ async def execute_manifest(
                 record["error"] = verify_error
                 run_errors.append(f"{step['id']} (evaluation): {verify_error}")
                 break
+            step_outputs[step["id"]] = record["data"]
             continue
         if "module" in step:
+            try:
+                module_params = _resolve_refs(step.get("params") or {}, step_outputs)
+            except ManifestError as exc:
+                record = {
+                    "id": step["id"],
+                    "module": step["module"],
+                    "status": "failed",
+                    "params": step.get("params") or {},
+                    "engine": None,
+                    "fallback_used": False,
+                    "fallback_reason": None,
+                    "attempts": [],
+                    "duration_s": round(time.perf_counter() - started, 3),
+                    "data": None,
+                    "error": str(exc),
+                }
+                step_records.append(record)
+                (workdir / "steps" / f"{step['id']}.json").write_text(
+                    json.dumps(record, indent=2), encoding="utf-8"
+                )
+                run_errors.append(f"{step['id']} ({step['module']}): {record['error']}")
+                break
             module_result = await execute_module(
                 step["module"],
-                step.get("params") or {},
+                module_params,
                 engine_registry,
                 registry,
                 policy,
@@ -475,6 +674,7 @@ async def execute_manifest(
             record = {
                 "id": step["id"],
                 "module": step["module"],
+                "params": module_params,
                 "engine": module_result.engine,
                 "fallback_used": module_result.fallback_used,
                 "fallback_reason": module_result.fallback_reason,
@@ -500,12 +700,32 @@ async def execute_manifest(
                 record["error"] = verify_error
                 run_errors.append(f"{step['id']} ({step['module']}): {verify_error}")
                 break
+            step_outputs[step["id"]] = record["data"]
             continue
 
-        result = await registry.execute(step["tool"], step.get("params") or {})
+        try:
+            tool_params = _resolve_refs(step.get("params") or {}, step_outputs)
+        except ManifestError as exc:
+            record = {
+                "id": step["id"],
+                "tool": step["tool"],
+                "status": "failed",
+                "params": step.get("params") or {},
+                "duration_s": round(time.perf_counter() - started, 3),
+                "data": None,
+                "error": str(exc),
+            }
+            step_records.append(record)
+            (workdir / "steps" / f"{step['id']}.json").write_text(
+                json.dumps(record, indent=2), encoding="utf-8"
+            )
+            run_errors.append(f"{step['id']} ({step['tool']}): {record['error']}")
+            break
+        result = await registry.execute(step["tool"], tool_params)
         record = {
             "id": step["id"],
             "tool": step["tool"],
+            "params": tool_params,
             "status": "succeeded" if result.success else "failed",
             "duration_s": round(time.perf_counter() - started, 3),
             "data": result.data,
@@ -527,6 +747,7 @@ async def execute_manifest(
             record["error"] = verify_error
             run_errors.append(f"{step['id']} ({step['tool']}): {verify_error}")
             break
+        step_outputs[step["id"]] = record["data"]
 
     execution = {
         "success": not run_errors and len(step_records) == len(manifest["steps"]),
