@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-09 — Custom evaluation suites, CI entrypoint, and manifest evaluation gate
+
+- Added declarative suite loading (`engines/evaluation.py` `load_cases`): case types `detection_semantic`, `detection_availability`, and `reasoning_plan`; JSON file, dict, or list; unknown types fail loudly instead of passing.
+- Added `build_evaluation_manifest` and an `evaluate` step to the manifest contract. The executor runs the suite, writes `evaluation.json`, and the step succeeds only when zero cases fail; failures keep the report and stop later steps.
+- Added `main.py evaluate-manifest` and `main.py engines evaluate --suite`; added `evaluation_cases.example.json` (3 default cases).
+- Added `requirements-test.txt`, `scripts/ci.sh`, and `.gitea/workflows/ci.yml`; `scripts/ci.sh` runs the unit suite and the real evaluation/manifest gate only when `test.jpg` and the model exist.
+- Real evidence: default suite 3/3; with the model temporarily unavailable 2/3 — semantic detection fails on the contour fallback, availability passes, reasoning passes — and the manifest step fails with `1 evaluation case(s) failed`. Model restored. `scripts/ci.sh` normal: 38 tests pass, 3/3 evaluation, manifest gate 3/3.
+- Added `docs/evaluation-suites.md`; README and plan updated.
+- Limits: the Gitea Actions workflow has not run on a hosted runner; the sample image/model are local, so hosted CI skips the real slice; three case types cover the current engines; reasoning remains deterministic; detector SHA256 still missing; broad studio remains a prototype.
+
 ## 2026-12-09 — Algorithms/modules/engines foundation
 
 - Added `engines/` placement: pure algorithms, module contracts, engine registry, ordered fallback/execution.
