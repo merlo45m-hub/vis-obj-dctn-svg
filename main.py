@@ -194,6 +194,43 @@ async def run_detect_engine_manifest(args):
     return 0 if execution["success"] else 1
 
 
+async def run_evaluate_manifest(args):
+    """Run an evaluation suite as a manifest gate."""
+    from engines import default_registry
+    from engines.modules.detection import build_detection_tool_registry
+    from orchestrator.contract import build_evaluation_manifest, execute_manifest
+
+    manifest = build_evaluation_manifest(
+        args.suite,
+        args.image,
+        args.out,
+        request=f"Evaluate {args.suite}",
+    )
+    execution = await execute_manifest(
+        manifest,
+        build_detection_tool_registry(),
+        args.out,
+        engine_registry=default_registry(),
+    )
+    if args.json:
+        print(json.dumps(execution, indent=2))
+    else:
+        print(f"Evaluation manifest: {'SUCCESS' if execution['success'] else 'FAILED'}")
+        for step in execution["steps"]:
+            report = step.get("data") or {}
+            print(
+                f"  evaluate: {step.get('status')} — "
+                f"{report.get('passed', 0)}/{report.get('total', 0)} passed"
+            )
+            if step.get("error"):
+                print(f"    error: {step['error']}")
+        for artifact in execution["artifacts"].values():
+            print(f"  artifact: {artifact}")
+        for error in execution["errors"]:
+            print(f"  error: {error}")
+    return 0 if execution["success"] else 1
+
+
 async def run_engines(args):
     """Run a module through the engine registry and fallback chain."""
     from engines import default_registry, execute_module
@@ -206,9 +243,10 @@ async def run_engines(args):
     out.mkdir(parents=True, exist_ok=True)
 
     if args.engine_command == "evaluate":
-        from engines.evaluation import default_cases, run_evaluation, write_evaluation_report
+        from engines.evaluation import default_cases, load_cases, run_evaluation, write_evaluation_report
 
-        report = await run_evaluation(default_cases(args.image), registry, tool_registry)
+        cases = load_cases(args.suite, args.image) if args.suite else default_cases(args.image)
+        report = await run_evaluation(cases, registry, tool_registry)
         write_evaluation_report(report, str(out / "evaluation.json"))
         if args.json:
             print(json.dumps(report.to_dict(), indent=2))
@@ -464,6 +502,15 @@ def main():
     engine_manifest_parser.add_argument("--max-det", dest="max_detections", type=int, default=10)
     engine_manifest_parser.add_argument("--json", action="store_true", help="Print the full execution as JSON")
 
+    evaluate_manifest_parser = subparsers.add_parser(
+        "evaluate-manifest",
+        help="Run an evaluation suite as a manifest gate",
+    )
+    evaluate_manifest_parser.add_argument("--suite", default="evaluation_cases.example.json", help="Evaluation suite JSON")
+    evaluate_manifest_parser.add_argument("--image", default="test.jpg", help="Default image for cases")
+    evaluate_manifest_parser.add_argument("--out", default="output/evaluation-manifest", help="Workspace/output directory")
+    evaluate_manifest_parser.add_argument("--json", action="store_true", help="Print the full execution as JSON")
+
     # Engine/module execution: algorithms, modules, fallback
     engines_parser = subparsers.add_parser(
         "engines",
@@ -496,6 +543,7 @@ def main():
         help="Run the engine/module evaluation suite",
     )
     engine_evaluate.add_argument("--image", default="test.jpg", help="Input image for detection cases")
+    engine_evaluate.add_argument("--suite", default=None, help="Optional custom evaluation suite JSON")
     engine_evaluate.add_argument("--out", default="output/evaluation", help="Output directory")
     engine_evaluate.add_argument("--json", action="store_true", help="Print the full report as JSON")
 
@@ -556,6 +604,7 @@ def main():
         "detect": run_detection,
         "detect-manifest": run_studio_detect,
         "detect-engine-manifest": run_detect_engine_manifest,
+        "evaluate-manifest": run_evaluate_manifest,
         "engines": run_engines,
         "svg": run_svg,
         "to3d": run_to3d,
