@@ -53,7 +53,7 @@ This is a real tool slice end to end: real input → real model → real artifac
 
 `orchestrator/contract.py` builds manifests and validates them before execution. The registry validates parameters and output contracts; fake adapters are rejected in real manifests; execution stops at the first failure and keeps partial artifacts. `tests/test_contract.py` covers valid execution, unknown tool, missing dependency, invalid parameter, cycle, fake rejection, and stop-on-failure. See `docs/studio-contract.md` for the schema, failure matrix, and rules.
 
-24 tests pass: 8 contract tests, 8 studio-loop wiring tests, and 8 engine tests. The studio-loop tests are wiring checks, not product tests.
+32 tests pass: 8 contract tests, 8 studio-loop wiring tests, 8 engine tests, 6 manifest-engine tests, and 2 evaluation-gate tests. The studio-loop tests are wiring checks, not product tests.
 
 ### Algorithms, modules, and engines
 
@@ -65,6 +65,8 @@ Verified:
 - Forced fallback: with the model temporarily unavailable, primary fails and `contour_objects` succeeds; the record shows `fallback_used: true` and both attempts. The model is restored.
 - Plan: with 3 detections, `engines plan` produces a 6-step deterministic plan including a detect step.
 - Limits: the contour fallback is generic and may be empty/noisy; it is an availability fallback, not a quality upgrade. Reasoning is deterministic, not model-backed.
+- Evaluation: normal `engines evaluate` is 3/3. With the model temporarily unavailable it is 2/3: the semantic detection case fails on the contour fallback, the availability case passes, and reasoning still passes. That is the gate working.
+- Manifest module step: `detect-engine-manifest` executes detection as a module step; the step record includes the chosen engine, `fallback_used`, fallback reason, and every attempt. Primary selects YOLO; forced fallback selects contours and succeeds.
 
 See `docs/engines-modules.md` for contracts, the fallback procedure, the improvement loop, and limits.
 
@@ -101,6 +103,8 @@ venv/bin/python scripts/real_detection_smoke.py test.jpg --out output/real-smoke
 # Engine/module execution: primary, forced fallback, reasoning plan
 venv/bin/python main.py engines detect test.jpg --out output/engine --json
 venv/bin/python main.py engines plan --request "build a 3D player with a score screen" --detections output/engine/detections.json
+venv/bin/python main.py engines evaluate --image test.jpg --out output/evaluation
+venv/bin/python main.py detect-engine-manifest test.jpg --out output/engine-manifest
 
 # Prototype broad loop (uses the real tool adapters where available)
 venv/bin/python main.py studio test.jpg --prompt "make a scene" --no-memory
@@ -133,6 +137,7 @@ A manifest is immutable and explicit: request id, intent, workspace, `test_mode`
 - `engines/` — algorithms, modules, registry/fallback for model/tool/reasoning execution.
 - `engines/algorithms/` — pure planning and selection/fallback policy.
 - `engines/modules/` — detection and reasoning module contracts.
+- `engines/evaluation.py` — evaluation cases, capability/primary gate, reports.
 - `detection/` — object detection, including the contour fallback.
 - `detection/contours.py` — OpenCV generic contour fallback.
 - `svg_gen/` — SVG/vector generation.
@@ -147,14 +152,16 @@ A manifest is immutable and explicit: request id, intent, workspace, `test_mode`
 - `docs/engines-modules.md` — algorithms/modules/engines architecture, fallback procedure, improvement loop.
 - `tests/test_contract.py` — manifest/execution contract tests.
 - `tests/test_engines.py` — engine ordering/fallback/reasoning/detection tests.
+- `tests/test_manifest_engines.py` — manifest module-step validation/execution/fallback tests.
+- `tests/test_evaluation.py` — semantic vs availability fallback gate tests.
 - `tests/test_studio.py` — broad loop wiring tests (fake tools).
 - `requirements.txt` — Python dependencies.
 
 ## Status and roadmap
 
-- Status: real detection slice verified through the manifest/execution contract (3 detections on a real image); engine layer verified with primary YOLO, forced contour fallback, and deterministic planning; 24 tests passing (8 contract + 8 wiring + 8 engine). The broad studio loop and code-based 3D adapter are prototypes; the phone UI and the full app-level AI Studio surface follow.
-- Roadmap: evaluation harness and manifest integration for engine selection → real 3D slice (real detections → manifest → mesh) → SVG/LLM/memory model runs → phone UI → full studio flows → preview/diff/iterate.
-- Known issues: pinned model hashes not recorded; contour fallback is generic and may be empty/noisy; reasoning is deterministic, not model-backed; broad studio not manifest-driven; TripoSR/LLM/memory/audio partial; broad studio dependencies and real SVG/LLM/memory runs unverified; no CI yet; the contract/fake/stop/engine behavior is tested, while the product claim is only the detection slice.
+- Status: real detection slice verified through the manifest/execution contract (3 detections on a real image); engine layer verified with primary YOLO, forced contour fallback, deterministic planning, evaluation harness (3/3 normal, 2/3 with model unavailable and the semantic fallback gate firing), and manifest module steps (primary/fallback recorded); 32 tests passing (8 contract + 8 wiring + 8 engine + 6 manifest-engine + 2 evaluation). The broad studio loop and code-based 3D adapter are prototypes; the phone UI and the full app-level AI Studio surface follow.
+- Roadmap: custom evaluation cases/CI and evaluation-report wiring → more modules/model-backed reasoning → real 3D slice (real detections → manifest → mesh) → phone UI → full studio flows → preview/diff/iterate.
+- Known issues: pinned model hashes not recorded; contour fallback is generic and may be empty/noisy; reasoning is deterministic, not model-backed; the default evaluation suite uses `test.jpg` and custom cases/CI are next; broad studio not manifest-driven; TripoSR/LLM/memory/audio partial; broad studio dependencies and real SVG/LLM/memory runs unverified; no CI yet; the contract/fake/stop/engine/evaluation behavior is tested, while the product claim is only the detection slice.
 
 ## Local-first and privacy
 
