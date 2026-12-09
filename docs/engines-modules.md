@@ -73,7 +73,7 @@ Limits: the default evaluation suite uses `test.jpg`; custom cases/CI are next. 
 
 ## Next increment
 
-Add custom evaluation cases/CI, wire evaluation reports into the manifest/plan, then more modules and model-backed reasoning. The real 3D slice and phone UI remain after that.
+Custom evaluation suites/CI and the manifest evaluation gate are in; the real detect-to-3D manifest slice is in (3 detections → GLB, 108 vertices / 204 faces; forced model-unavailable run stops at detect with no mesh). Next: more modules and model-backed reasoning, then the phone UI and full studio flows. See `docs/real-3d-slice.md`.
 
 ## Limits
 
