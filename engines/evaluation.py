@@ -200,6 +200,58 @@ def _reasoning_plan(data: Any, fallback_used: bool) -> bool:
     return isinstance(steps, list) and any(step.get("id") == "detect" for step in steps if isinstance(step, dict))
 
 
+def _case_from_spec(spec: Dict[str, Any], default_image: str) -> EvaluationCase:
+    case_type = spec.get("case_type")
+    module = spec.get("module", "detection")
+    params = spec.get("params")
+    if params is None:
+        params = {
+            "image_path": spec.get("image", default_image),
+            "confidence": spec.get("confidence", 0.25),
+            "max_detections": spec.get("max_detections", 10),
+        }
+    if case_type == "detection_semantic":
+        check = _detection_semantic
+        capability = "semantic"
+        require_primary = spec.get("require_primary", True)
+    elif case_type == "detection_availability":
+        check = _detection_availability
+        capability = "availability"
+        require_primary = spec.get("require_primary", False)
+    elif case_type == "reasoning_plan":
+        check = _reasoning_plan
+        capability = "semantic"
+        require_primary = spec.get("require_primary", True)
+    else:
+        raise ValueError(f"Case {spec.get('id', '?')}: unknown case_type {case_type!r}")
+    return EvaluationCase(
+        id=spec["id"],
+        module=module,
+        params=params,
+        check=check,
+        capability=capability,
+        require_primary=require_primary,
+        description=spec.get("description", ""),
+    )
+
+
+def load_cases(source: str | Dict[str, Any] | List[Dict[str, Any]], default_image: str = "test.jpg") -> List[EvaluationCase]:
+    """Load declarative cases from a JSON file, dict, or list."""
+    if isinstance(source, (str, Path)):
+        data = json.loads(Path(source).read_text(encoding="utf-8"))
+    else:
+        data = source
+    if isinstance(data, dict):
+        items = data.get("cases")
+        if items is None:
+            raise ValueError("Case file must contain a 'cases' list")
+    else:
+        items = data
+    if not isinstance(items, list):
+        raise ValueError("Cases must be a list")
+    return [_case_from_spec(item, default_image) for item in items]
+
+
 _DETECTION_FIXTURE = [
     {"class_name": "person", "confidence": 0.947, "bbox": [67.0, 62.0, 459.0, 333.0]},
     {"class_name": "sports ball", "confidence": 0.922, "bbox": [336.0, 287.0, 388.0, 335.0]},
