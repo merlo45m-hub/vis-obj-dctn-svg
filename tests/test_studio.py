@@ -35,18 +35,53 @@ async def default_memory(content, metadata=None, **kwargs):
 def make_registry(detect=None, svg=None, three=None, memory=None):
     registry = ToolRegistry()
 
-    def add(name, function, required):
+    def add(name, function, required, properties, output_contract):
         registry.register(Tool(
             name=name,
             description=name,
             function=function,
-            parameters={"type": "object", "properties": {}, "required": list(required)},
+            parameters={"type": "object", "properties": properties, "required": list(required)},
+            output_contract=output_contract,
+            adapter="fake",
+            fake_allowed=True,
         ))
 
-    add("detect_objects", detect or default_detect, ["image_path"])
-    add("generate_svg", svg or default_svg, ["prompt"])
-    add("convert_2d_to_3d_code", three or default_three, ["input_path", "detections"])
-    add("store_memory", memory or default_memory, ["content"])
+    add(
+        "detect_objects",
+        detect or default_detect,
+        ["image_path"],
+        {"image_path": {"type": "string"}, "confidence": {"type": "number"}, "max_detections": {"type": "integer"}},
+        {"kind": "json", "validate": "detections list and count"},
+    )
+    add(
+        "generate_svg",
+        svg or default_svg,
+        ["prompt"],
+        {"prompt": {"type": "string"}, "style": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}},
+        {"kind": "svg", "validate": "non-empty svg"},
+    )
+    add(
+        "convert_2d_to_3d_code",
+        three or default_three,
+        ["input_path", "detections"],
+        {
+            "input_path": {"type": "string"},
+            "detections": {"type": "array", "items": {"type": "object"}},
+            "output_format": {"type": "string"},
+            "backend": {"type": "string"},
+            "width": {"type": "integer"},
+            "height": {"type": "integer"},
+            "output_dir": {"type": "string"},
+        },
+        {"kind": "mesh", "validate": "non-empty mesh file"},
+    )
+    add(
+        "store_memory",
+        memory or default_memory,
+        ["content"],
+        {"content": {"type": "string"}, "metadata": {"type": "object"}},
+        {"kind": "json", "validate": "entry_id"},
+    )
     return registry
 
 

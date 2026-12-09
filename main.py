@@ -103,6 +103,51 @@ async def run_detection(args):
     return 0
 
 
+async def run_studio_detect(args):
+    """Run the first real slice through the manifest/execution contract."""
+    from detection import detect_objects
+    from orchestrator.contract import build_detect_manifest, execute_manifest
+    from orchestrator.tools import Tool, ToolRegistry
+
+    registry = ToolRegistry()
+    registry.register(Tool(
+        name="detect_objects",
+        description="Detect objects in an image",
+        function=detect_objects,
+        parameters={
+            "type": "object",
+            "properties": {
+                "image_path": {"type": "string"},
+                "confidence": {"type": "number", "default": 0.25},
+                "max_detections": {"type": "integer", "default": 10},
+            },
+            "required": ["image_path"],
+        },
+        output_contract={"kind": "json", "validate": "detections list and count"},
+        adapter="production",
+        fake_allowed=False,
+    ))
+
+    manifest = build_detect_manifest(
+        args.image,
+        args.out,
+        confidence=args.confidence,
+        max_detections=args.max_detections,
+    )
+    execution = await execute_manifest(manifest, registry, args.out)
+    if args.json:
+        print(json.dumps(execution, indent=2))
+    else:
+        print(f"Detect {execution['request_id']}: {'SUCCESS' if execution['success'] else 'FAILED'}")
+        for step in execution["steps"]:
+            print(f"  {step['tool']}: {step['status']} ({step['duration_s']}s)")
+        for artifact in execution["artifacts"].values():
+            print(f"  artifact: {artifact}")
+        for error in execution["errors"]:
+            print(f"  error: {error}")
+    return 0 if execution["success"] else 1
+
+
 async def run_svg(args):
     """Run SVG generation only."""
     from svg_gen import generate_svg
@@ -238,6 +283,17 @@ def main():
     det_parser.add_argument("--confidence", type=float, default=0.3, help="Confidence threshold")
     det_parser.add_argument("--max-det", type=int, default=10, help="Max detections")
 
+    # Detection slice through the manifest/execution contract
+    manifest_parser = subparsers.add_parser(
+        "detect-manifest",
+        help="Run the detection slice through the manifest/execution contract",
+    )
+    manifest_parser.add_argument("image", help="Input image path")
+    manifest_parser.add_argument("--out", default="output", help="Workspace/output directory")
+    manifest_parser.add_argument("--confidence", type=float, default=0.25, help="Confidence threshold")
+    manifest_parser.add_argument("--max-det", dest="max_detections", type=int, default=10, help="Max detections")
+    manifest_parser.add_argument("--json", action="store_true", help="Print the full execution as JSON")
+
     # SVG generation
     svg_parser = subparsers.add_parser("svg", help="Generate SVG")
     svg_parser.add_argument("prompt", help="Text prompt")
@@ -293,6 +349,7 @@ def main():
         "pipeline": run_pipeline,
         "studio": run_studio,
         "detect": run_detection,
+        "detect-manifest": run_studio_detect,
         "svg": run_svg,
         "to3d": run_to3d,
         "memory": run_memory,

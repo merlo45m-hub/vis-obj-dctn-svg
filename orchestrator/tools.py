@@ -5,6 +5,7 @@ Tool registry and definitions for the orchestrator.
 import inspect
 import logging
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Awaitable
 
 logger = logging.getLogger(__name__)
@@ -17,6 +18,9 @@ class Tool:
     function: Callable[..., Awaitable[Any]]
     parameters: Dict[str, Any]  # JSON Schema
     category: str = "general"
+    output_contract: Optional[Dict[str, Any]] = None
+    adapter: str = "production"
+    fake_allowed: bool = False
 
 
 @dataclass
@@ -25,6 +29,73 @@ class ToolResult:
     data: Any = None
     error: Optional[str] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
+
+
+def _validate_arguments(tool: Tool, arguments: Dict[str, Any]) -> List[str]:
+    """Check arguments against the tool JSON schema (required, unknown, type)."""
+    schema = tool.parameters
+    properties = schema.get("properties", {})
+    errors: List[str] = []
+    for key in schema.get("required", []):
+        if key not in arguments:
+            errors.append(f"Missing required parameter: {key}")
+    for key in arguments:
+        if key not in properties:
+            errors.append(f"Unknown parameter: {key}")
+
+    type_map = {
+        "string": str,
+        "integer": int,
+        "number": (int, float),
+        "boolean": bool,
+        "object": dict,
+        "array": list,
+    }
+    for key, value in arguments.items():
+        expected = (properties.get(key) or {}).get("type")
+        if expected not in type_map:
+            continue
+        if expected == "integer" and isinstance(value, bool):
+            errors.append(f"Parameter {key} must be an integer")
+            continue
+        if expected == "number" and isinstance(value, bool):
+            errors.append(f"Parameter {key} must be a number")
+            continue
+        if not isinstance(value, type_map[expected]):
+            errors.append(f"Parameter {key} must be of type {expected}")
+    return errors
+
+
+def _validate_output(tool: Tool, result: ToolResult) -> Optional[str]:
+    """Validate a successful tool result against its output contract."""
+    contract = tool.output_contract
+    if not contract or not result.success:
+        return None
+    kind = contract.get("kind")
+    data = result.data
+    validate = contract.get("validate", "")
+    if kind == "json":
+        if not isinstance(data, (dict, list)):
+            return "JSON output is not an object or array"
+        if "detections" in validate:
+            if not isinstance(data, dict) or not isinstance(data.get("detections"), list):
+                return "detections is not a list"
+            if "count" in validate and data.get("count") != len(data.get("detections", [])):
+                return "count does not match detections"
+        if "entry_id" in validate and (not isinstance(data, dict) or not data.get("entry_id")):
+            return "entry_id missing"
+    elif kind == "svg":
+        svg = data.get("svg") if isinstance(data, dict) else data
+        if not isinstance(svg, str) or not svg.strip():
+            return "SVG output is empty"
+    elif kind == "mesh":
+        path = data.get("output_path") if isinstance(data, dict) else None
+        if not path:
+            return "mesh output_path missing"
+        path = Path(path)
+        if not path.exists() or path.stat().st_size == 0:
+            return "mesh artifact missing or empty"
+    return None
 
 
 class ToolRegistry:
@@ -70,11 +141,10 @@ class ToolRegistry:
             return ToolResult(False, error=f"Tool not found: {name}")
 
         try:
-            # Validate required parameters
-            required = tool.parameters.get("required", [])
-            for req in required:
-                if req not in arguments:
-                    return ToolResult(False, error=f"Missing required parameter: {req}")
+            # Validate arguments against the tool schema
+            validation_errors = _validate_arguments(tool, arguments)
+            if validation_errors:
+                return ToolResult(False, error="; ".join(validation_errors))
 
             # Execute the tool function
             if inspect.iscoroutinefunction(tool.function):
@@ -87,14 +157,20 @@ class ToolRegistry:
                 return result
             elif isinstance(result, dict):
                 if "success" in result:
-                    return ToolResult(
+                    result = ToolResult(
                         bool(result["success"]),
                         data=result,
                         error=None if result["success"] else (result.get("error") or "tool failed"),
                     )
-                return ToolResult(True, data=result)
+                else:
+                    result = ToolResult(True, data=result)
             else:
-                return ToolResult(True, data={"result": result})
+                result = ToolResult(True, data={"result": result})
+
+            validation_error = _validate_output(tool, result)
+            if validation_error:
+                return ToolResult(False, data=result.data, error=validation_error)
+            return result
 
         except Exception as e:
             logger.exception(f"Tool {name} execution failed")
