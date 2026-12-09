@@ -75,6 +75,10 @@ See `docs/engines-modules.md` for contracts, the fallback procedure, the improve
 
 `main.py 3d test.jpg` runs the manifest contract: `detect` → `model`, with the detections passed by `${steps.detect.data.detections}`. The 3D adapter makes primitives from the boxes via trimesh (or OpenSCAD when selected), and the CLI loads the GLB and reports vertices/faces/bounds. Real run on `test.jpg`: 3 detections, 108 vertices / 204 faces, `test_code.glb`; see `docs/real-3d-slice.md` for the manifest, reference rules, and evidence. This is code-based primitives, not photogrammetry or mesh diffusion. The broad `studio` loop is still a prototype; its 8 fake-tool tests are wiring checks, not product proof.
 
+### Keeping models current
+
+`scripts/model_watch.py` checks pinned HF/GitHub sources and lists public HF candidates; it does not download. `python3 scripts/model_watch.py --mode pinned|discover|all`; `--quiet` prints only changes/new candidates for cron. Reports/state are in `reports/` (gitignored). Phone cron jobs run pinned every 6h and the radar Mondays 08:00, deliver to Telegram, and stay silent when healthy; a smoke run delivered the first report. See `docs/model-watch.md`. Public metadata needs no token; three repos return 401 (TripoSR, official Nemotron rerank, MOSS TTS) and need an HF token/access if you want them tracked. Store the token in `/root/.huggingface/token` or `/root/secrets/hf_token` on the VPS, never in chat. The radar is a candidate list, not a recommendation; it is not size-filtered and some queries return no matches after pipeline filters.
+
 ### Partial / still owed
 
 - TripoSR/LLM/memory/audio integrations are partial; memory is a mock/default and audio is partial.
@@ -169,8 +173,12 @@ A manifest is immutable and explicit: request id, intent, workspace, `test_mode`
 ## Status and roadmap
 
 - Status: real detection slice verified through the manifest/execution contract (3 detections on a real image); engine layer verified with primary YOLO, forced contour fallback, deterministic planning, evaluation harness (3/3 normal, 2/3 with model unavailable and the semantic fallback gate firing), manifest module steps (primary/fallback recorded), custom evaluation suites (JSON case types), a manifest evaluation gate (3/3 normal; 2/3 and step failure with the model unavailable), a real detect-to-3D manifest slice (3 detections → GLB, 108 vertices / 204 faces, model restored after forced runs), and the portable CI runner (41 tests pass). The broad studio loop is a prototype; the 3D output is code-based primitives, not a reconstructed object; the phone UI and the full app-level AI Studio surface follow.
+
+- Model watch: pinned/discover scripts; 14 pinned entries (10 unchanged, 3 auth_required, 1 no_source); 21 radar candidates; cron every 6h/Mondays 08:00 with Telegram; smoke delivered. No auto-download; 41 pytest tests pass.
 - Roadmap: more modules/model-backed reasoning → phone UI → full studio flows → preview/diff/iterate.
 - Known issues: pinned model hashes not recorded; contour fallback is generic and may be empty/noisy; 3D is code-based primitives (boxes/cylinders), not photogrammetry or mesh diffusion; the broad studio loop is still a prototype; reasoning is deterministic, not model-backed; the default suite uses `test.jpg` and the sample image/model are local assets, so hosted CI skips the real slice; the Gitea Actions workflow has not run on a hosted runner yet; TripoSR/LLM/memory/audio partial; broad studio dependencies and real SVG/LLM/memory runs unverified; the contract/fake/stop/engine/evaluation/suite/3D behavior is tested, while the full app-level AI Studio claim is not yet met.
+
+- Model watch limits: three pinned repos need HF auth/access; `ultimate-svg` has no source; the radar is noisy/not size-filtered and is not a recommendation; no auto-download; the token must be stored in the VPS secret path; detector SHA256 still missing.
 
 ## Local-first and privacy
 
