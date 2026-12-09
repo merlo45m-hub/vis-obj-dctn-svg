@@ -6,6 +6,9 @@
 - First run with the supplied token: 20 queries, 12 candidates, 6 new. The six are a mobile face-embedding ONNX (size/params unknown) and five rerankers, including a 0.12B/0.38GB turath-dalil model and 1.36GB/0.59GB/0.17GB/0.15GB bge/KURE/ettin ONNX repos. The 0.12B model is the only exact-parameter-count hit; the rest are small by repo size or have unknown counts.
 - Token stored at `/root/secrets/hf_token` mode 0600 and used by the watcher. The three previously 401 pinned repos still return 404 with this token, so it does not grant access to them.
 - Daily radar job `1251456d1d0d` renamed `model-watch-daily` at 08:00; pinned job `6b01c7d9bf19` every 6h. No auto-download; GGUF parameter counts are not exposed, so the size cap is a proxy.
+- Report behavior: excluded candidates are recorded with reason/basis (`params_above_cap`, `size_above_cap`); `discover_errors` is separate; quiet mode prints new only when there are no query errors. Size basis is `safetensors`, `repo-size proxy`, or `unknown`.
+- Verified: clear-one-ID polarity produced exactly one new candidate and 18 excluded, then restoring the state produced 0 bytes; `HF_TOKEN=invalid` produced 3 auth_required/401, 0 errors, 1 no_source, exit 0; cron smoke job `de6616dbbab6` delivered message 29506; the daily job has catch-up enabled; the phone production quiet script exited 0.
+- The supplied token was pasted in chat; treat it as exposed and rotate it in HF settings, then replace `/root/secrets/hf_token`. The watcher reads the file and never prints it.
 
 ## 2026-12-09 — Model watch and cron
 
