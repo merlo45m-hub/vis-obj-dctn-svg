@@ -13,7 +13,7 @@ python3 scripts/model_watch.py --mode pinned --quiet
 ```
 
 - `pinned`: checks each configured HF repo/GitHub release against the local state. The first run seeds a baseline; later runs report updates, auth-required entries, errors, and no-source entries.
-- `discover`: searches Hugging Face per category and reports candidates. `pipeline_contains` filters results in `config/model_watch.json`; it is still a candidate list, not a recommendation, and is not size-filtered.
+- `discover`: searches Hugging Face per category and reports candidates. `pipeline_contains` and the config's `max_params_b`/`max_storage_gb` filters results; the current config caps candidates at 1.0B parameters or 1.5GB repository size. It is still a candidate list, not a recommendation.
 - `all`: both.
 - `--quiet`: prints only updates/new candidates/transitions, for cron. Manual runs without `--quiet` print the full report.
 
@@ -24,37 +24,42 @@ Reports go to `reports/model_watch_latest.json`; state goes to `reports/model_wa
 14 entries:
 
 - 10 unchanged/public: GitHub YOLOv10n v1.1, harness-hub Inkling, unsloth Inkling alternate, Xylolabs Unlimited SVG, Christian Engel Nemotron rerank ONNX, NVIDIA Nemotron Parse, Qwen3 Embedding, GigaAM ASR, FunAudioLLM Qwen Audio, and Marco Giacobbe Qwen Audio GGUF.
-- 3 `auth_required` (HTTP 401): `VA3C/TripoSR`, `NVIDIA/Nemotron-3.5-Rerank`, and `ayeeyokoris/MOSS-TTS-Nano-100M-SO-EN-HD`. These may be gated/private or need a token with access.
+- 3 `auth_required`/404: `VA3C/TripoSR`, `NVIDIA/Nemotron-3.5-Rerank`, and `ayeeyokoris/MOSS-TTS-Nano-100M-SO-EN-HD`. The supplied token still returns 404 for these, so it does not grant access.
 - 1 `no_source`: `ultimate-svg`; the source is unknown/not found in the download-script comments.
 
-The discover radar found 21 candidates across 8 queries. TTS and ASR returned zero after pipeline filters; the radar is not size-filtered, so candidates still need a local-fit check. Recent new candidates include SVG GGUF models and small language models; treat them as leads, not upgrades.
+The first daily radar run: 20 queries, 12 candidates, 6 new. The six new candidates are a mobile face-embedding ONNX (size/params unknown) and five rerankers: a 1.36GB bge-reranker ONNX repo, a 0.12B/0.38GB turath-dalil reranker, a 0.15GB KURE reranker, a 0.17GB ettin reranker, and a 0.59GB bge-reranker ONNX repo. The 0.12B model is the only one with an exact parameter count; the others are small by repo size, with some parameter counts unknown. The daily cron job `1251456d1d0d` (renamed `model-watch-daily`) runs at 08:00 and delivers only new candidates; the pinned job `6b01c7d9bf19` runs every 6h. No auto-download.
+
+## Daily 1B mobile radar
+
+The config has 20 queries: 10 broad queries sorted by downloads and 10 new-release queries sorted by `createdAt` (limit 5). Every query caps at 1.0B parameters or 1.5GB repository size. Safetensors metadata gives an exact parameter count; GGUF repos expose a file/repo total, not parameter counts, so the 1.5GB cap is a proxy for those. The first run with the supplied token: 20 queries, 12 candidates, 6 new.
 
 ## Token / gated models
 
-Public metadata checks work without a token. To track or access the 401 repos, put an HF token in one of these VPS paths (or set `HF_TOKEN`):
+Public metadata checks work without a token. To track or access the 404/401 repos, put an HF token in one of these VPS paths (or set `HF_TOKEN`):
 
 ```text
 /root/.huggingface/token
 /root/secrets/hf_token
 ```
 
-The watcher reads them but never prints the token. If a repo is gated, the token also needs access granted to that repo. Do not paste the token in chat; store it in the VPS secret store or one of the paths above and rerun.
+The watcher reads them but never prints the token. The supplied token is at `/root/secrets/hf_token` with mode 0600 and was used for the first daily radar run. The three repos still return 404, so this token does not grant access to them; they may be gated/private or need a token with access. Do not paste the token in chat; store it in the VPS secret store or one of the paths above and rerun.
 
 ## Cron
 
 Phone scripts in `~/.hermes/scripts/` SSH to the VPS and run the watcher quietly:
 
 - `model_watch_pinned.sh` — every 6h, delivers updates/new/transitions only.
-- `model_watch_discover.sh` — Mondays 08:00, delivers new radar candidates only.
+- `model_watch_discover.sh` — daily 08:00, delivers new radar candidates only.
 - `model_watch_smoke.sh` — one-shot smoke; it delivered the first pinned report to Telegram (job `462b970daf90`, message id 29406).
 
-Cron jobs: pinned `6b01c7d9bf19` (next 20:37), radar `1251456d1d0d` (next Monday 08:00). Both deliver to Telegram and are silent when healthy. If the phone is off, a tick can be missed; run the script manually or use a VPS timer.
+Cron jobs: pinned `6b01c7d9bf19` (next 20:37), daily radar `1251456d1d0d` / `model-watch-daily` (next 2026-12-10 08:00). Both deliver to Telegram and are silent when healthy. If the phone is off, a tick can be missed; run the script manually or use a VPS timer.
 
 ## Limits
 
 - No auto-download; no automatic model replacement.
 - The HF search is lexical and can return mismatched candidates; the pipeline filter helps TTS/ASR but not every category.
-- Gated/private repos need a token with access; a 401 may still mean the token lacks access.
+- Gated/private repos need a token with access; a 404/401 may still mean the token lacks access.
+- GGUF metadata does not expose parameter counts; the 1.5GB cap is a repository-size proxy for GGUF/unknown-size repos, not a parameter count.
 - `ultimate-svg` has no known source; the pinned config needs a repo/URL before it can be tracked.
 - Detector SHA256 is still unrecorded; the watcher checks the GitHub release, not model provenance.
 - The watcher is not covered by the pytest suite; it was verified by manual pinned/discover runs, quiet runs, and the cron smoke delivery.
