@@ -77,11 +77,11 @@ class VisualOrchestrator:
 
     def _setup_tools(self):
         """Register all available tools for the orchestrator."""
-        from ..detection import detect_objects
-        from ..svg_gen import generate_svg, refine_svg
-        from ..to3d import convert_2d_to_3d
-        from ..memory import query_memory, store_memory
-        from ..audio import tts_speak, asr_transcribe, audio_understand
+        from detection import detect_objects
+        from svg_gen import generate_svg, refine_svg
+        from to3d import convert_2d_to_3d
+        from memory import query_memory, store_memory
+        from audio import tts_speak, asr_transcribe, audio_understand
 
         self.tool_registry.register(Tool(
             name="detect_objects",
