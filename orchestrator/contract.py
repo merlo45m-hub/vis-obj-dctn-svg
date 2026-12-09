@@ -78,6 +78,47 @@ def build_detect_manifest(
     )
 
 
+def build_module_manifest(
+    module_name: str,
+    params: Dict[str, Any],
+    workspace: str | Path,
+    output_contract: Dict[str, Any],
+    artifact_path: Optional[str] = None,
+    request_id: Optional[str] = None,
+    request: Optional[str] = None,
+    intent: Optional[str] = None,
+    approval: Optional[Dict[str, Any]] = None,
+    test_mode: bool = False,
+) -> Dict[str, Any]:
+    """Build a manifest whose single step is an engine/module execution."""
+    if artifact_path is None:
+        artifact_path = "detections.json" if module_name == "detection" else "plan.json" if module_name == "reasoning" else None
+    expected: Dict[str, Any] = {
+        "kind": output_contract.get("kind", "json"),
+        "validate": output_contract.get("validate", ""),
+    }
+    if artifact_path:
+        expected["path"] = artifact_path
+    steps = [
+        {
+            "id": "run",
+            "module": module_name,
+            "params": params,
+            "depends_on": [],
+            "expected_artifact": expected,
+        }
+    ]
+    return build_manifest(
+        request=request or f"Run {module_name}",
+        intent=intent or module_name,
+        steps=steps,
+        workspace=workspace,
+        request_id=request_id,
+        approval=approval,
+        test_mode=test_mode,
+    )
+
+
 def _validate_arguments(tool, arguments: Dict[str, Any]) -> List[str]:
     """Check manifest arguments against the tool schema."""
     properties = tool.parameters.get("properties", {})
@@ -111,10 +152,45 @@ def _validate_arguments(tool, arguments: Dict[str, Any]) -> List[str]:
     return errors
 
 
+def _validate_module_params(module, arguments: Dict[str, Any]) -> List[str]:
+    """Check module parameters against the module input schema."""
+    schema = module.input_schema or {}
+    properties = schema.get("properties", {})
+    errors: List[str] = []
+    for key in schema.get("required", []):
+        if key not in arguments:
+            errors.append(f"Missing required parameter: {key}")
+    for key in arguments:
+        if key not in properties:
+            errors.append(f"Unknown parameter: {key}")
+    type_map = {
+        "string": str,
+        "integer": int,
+        "number": (int, float),
+        "boolean": bool,
+        "object": dict,
+        "array": list,
+    }
+    for key, value in arguments.items():
+        expected = (properties.get(key) or {}).get("type")
+        if expected not in type_map:
+            continue
+        if expected == "integer" and isinstance(value, bool):
+            errors.append(f"Parameter {key} must be an integer")
+            continue
+        if expected == "number" and isinstance(value, bool):
+            errors.append(f"Parameter {key} must be a number")
+            continue
+        if not isinstance(value, type_map[expected]):
+            errors.append(f"Parameter {key} must be of type {expected}")
+    return errors
+
+
 def validate_manifest(
     manifest: Dict[str, Any],
     registry: ToolRegistry,
     allow_fake: Optional[bool] = None,
+    engine_registry=None,
 ) -> List[str]:
     """Return every problem in a manifest. Empty list means valid."""
     errors: List[str] = []
@@ -127,7 +203,7 @@ def validate_manifest(
     index_by_id: Dict[str, int] = {}
     for index, step in enumerate(manifest.get("steps", [])):
         label = step.get("id") or f"step[{index}]"
-        for key in ("id", "tool", "params", "depends_on", "expected_artifact"):
+        for key in ("id", "params", "depends_on", "expected_artifact"):
             if key not in step:
                 errors.append(f"Step {label} missing {key}")
         if "id" in step:
@@ -135,23 +211,42 @@ def validate_manifest(
                 errors.append(f"Duplicate step id: {step['id']}")
             ids.add(step["id"])
             index_by_id[step["id"]] = index
-        tool = registry.get(step.get("tool")) if isinstance(step.get("tool"), str) else None
-        if tool is None:
-            errors.append(f"Unknown tool: {step.get('tool')}")
+        has_tool = "tool" in step
+        has_module = "module" in step
+        if has_tool == has_module:
+            errors.append(f"Step {label} needs exactly one of tool or module")
             continue
-        if tool.adapter == "fake" and not allow_fake:
-            errors.append(f"Fake tool in real manifest: {step.get('tool')}")
-        errors.extend(_validate_arguments(tool, step.get("params") or {}))
+        if has_module:
+            if engine_registry is None:
+                errors.append(f"Step {label} module step requires an engine registry")
+                continue
+            module = engine_registry.get(step["module"])
+            if module is None:
+                errors.append(f"Unknown module: {step['module']}")
+                continue
+            if module.fake_allowed and not allow_fake:
+                errors.append(f"Fake module in real manifest: {step['module']}")
+            errors.extend(_validate_module_params(module, step.get("params") or {}))
+            contract = module.output_contract or {}
+        else:
+            tool = registry.get(step["tool"])
+            if tool is None:
+                errors.append(f"Unknown tool: {step['tool']}")
+                continue
+            if tool.adapter == "fake" and not allow_fake:
+                errors.append(f"Fake tool in real manifest: {step['tool']}")
+            errors.extend(_validate_arguments(tool, step.get("params") or {}))
+            contract = tool.output_contract or {}
         for dep in step.get("depends_on") or []:
             if dep not in ids:
                 errors.append(f"Step {label} missing dependency: {dep}")
         expected = step.get("expected_artifact") or {}
         if not expected.get("kind"):
             errors.append(f"Step {label} missing expected_artifact.kind")
-        contract = tool.output_contract or {}
         if contract.get("kind") and expected.get("kind") and contract["kind"] != expected["kind"]:
             errors.append(
-                f"Step {label} expected kind {expected['kind']} != tool contract {contract['kind']}"
+                f"Step {label} expected kind {expected['kind']} != "
+                f"{'tool' if has_tool else 'module'} contract {contract['kind']}"
             )
 
     # Cycle detection: DFS over depends_on.
@@ -204,6 +299,28 @@ def _persist_step(step: Dict[str, Any], result: ToolResult, workdir: Path) -> Op
     return None
 
 
+def _persist_module_step(step: Dict[str, Any], result, workdir: Path) -> Optional[str]:
+    """Persist a module execution result to the step's expected artifact."""
+    module_name = step.get("module")
+    if module_name == "detection":
+        path = workdir / "detections.json"
+        path.write_text(json.dumps(result.data, indent=2), encoding="utf-8")
+        return str(path)
+    if module_name == "reasoning":
+        path = workdir / "plan.json"
+        path.write_text(json.dumps(result.data, indent=2), encoding="utf-8")
+        return str(path)
+    expected = step.get("expected_artifact") or {}
+    path = expected.get("path")
+    if path and result.data is not None:
+        artifact = Path(path)
+        if not artifact.is_absolute():
+            artifact = workdir / artifact
+        artifact.write_text(json.dumps(result.data, indent=2), encoding="utf-8")
+        return str(artifact)
+    return None
+
+
 def _verify_artifact(step: Dict[str, Any], workdir: Path) -> tuple[bool, Optional[str]]:
     expected = step.get("expected_artifact") or {}
     path = expected.get("path")
@@ -223,13 +340,27 @@ async def execute_manifest(
     manifest: Dict[str, Any],
     registry: ToolRegistry,
     workdir: Optional[str | Path] = None,
+    engine_registry=None,
+    policy=None,
 ) -> Dict[str, Any]:
     """Validate and execute a manifest. Stops on the first failure, keeps partials."""
     workdir = Path(workdir or manifest.get("workspace") or "output")
     workdir.mkdir(parents=True, exist_ok=True)
     (workdir / "steps").mkdir(parents=True, exist_ok=True)
 
-    errors = validate_manifest(manifest, registry, allow_fake=manifest.get("test_mode"))
+    has_module_steps = any("module" in step for step in manifest.get("steps", []))
+    if has_module_steps:
+        from engines.base import FallbackPolicy
+        from engines.fallback import execute_module
+
+        policy = policy or FallbackPolicy()
+
+    errors = validate_manifest(
+        manifest,
+        registry,
+        allow_fake=manifest.get("test_mode"),
+        engine_registry=engine_registry,
+    )
     if errors:
         return {
             "success": False,
@@ -248,6 +379,44 @@ async def execute_manifest(
     run_errors: List[str] = []
     for step in manifest["steps"]:
         started = time.perf_counter()
+        if "module" in step:
+            module_result = await execute_module(
+                step["module"],
+                step.get("params") or {},
+                engine_registry,
+                registry,
+                policy,
+            )
+            record = {
+                "id": step["id"],
+                "module": step["module"],
+                "engine": module_result.engine,
+                "fallback_used": module_result.fallback_used,
+                "fallback_reason": module_result.fallback_reason,
+                "attempts": module_result.attempts,
+                "status": "succeeded" if module_result.success else "failed",
+                "duration_s": round(module_result.elapsed_s, 3),
+                "data": module_result.data,
+                "error": None if module_result.success else (module_result.error or "module failed"),
+            }
+            step_records.append(record)
+            (workdir / "steps" / f"{step['id']}.json").write_text(
+                json.dumps(record, indent=2), encoding="utf-8"
+            )
+            if not module_result.success:
+                run_errors.append(f"{step['id']} ({step['module']}): {record['error']}")
+                break
+            artifact = _persist_module_step(step, module_result, workdir)
+            if artifact:
+                artifacts[step["id"]] = artifact
+            ok, verify_error = _verify_artifact(step, workdir)
+            if not ok:
+                record["status"] = "failed"
+                record["error"] = verify_error
+                run_errors.append(f"{step['id']} ({step['module']}): {verify_error}")
+                break
+            continue
+
         result = await registry.execute(step["tool"], step.get("params") or {})
         record = {
             "id": step["id"],

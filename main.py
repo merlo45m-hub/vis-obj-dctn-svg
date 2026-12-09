@@ -148,6 +148,52 @@ async def run_studio_detect(args):
     return 0 if execution["success"] else 1
 
 
+async def run_detect_engine_manifest(args):
+    """Run detection as a manifest module step, with engine fallback recorded."""
+    from engines import default_registry
+    from engines.modules.detection import DETECTION_MODULE, build_detection_tool_registry
+    from orchestrator.contract import build_module_manifest, execute_manifest
+
+    manifest = build_module_manifest(
+        "detection",
+        {
+            "image_path": args.image,
+            "confidence": args.confidence,
+            "max_detections": args.max_detections,
+        },
+        args.out,
+        DETECTION_MODULE.output_contract,
+        "detections.json",
+        request=f"Detect objects in {args.image}",
+        intent="detect",
+    )
+    execution = await execute_manifest(
+        manifest,
+        build_detection_tool_registry(),
+        args.out,
+        engine_registry=default_registry(),
+    )
+    if args.json:
+        print(json.dumps(execution, indent=2))
+    else:
+        print(f"Detection manifest: {'SUCCESS' if execution['success'] else 'FAILED'}")
+        for step in execution["steps"]:
+            print(
+                f"  module: {step.get('module')} engine: {step.get('engine') or 'none'}"
+                f" fallback: {step.get('fallback_used')}"
+            )
+            for attempt in step.get("attempts", []):
+                print(
+                    f"    - {attempt['engine']}: {attempt['status']}"
+                    + (f" - {attempt.get('error') or attempt.get('skipped_reason')}" if attempt.get("error") or attempt.get("skipped_reason") else "")
+                )
+        for artifact in execution["artifacts"].values():
+            print(f"  artifact: {artifact}")
+        for error in execution["errors"]:
+            print(f"  error: {error}")
+    return 0 if execution["success"] else 1
+
+
 async def run_engines(args):
     """Run a module through the engine registry and fallback chain."""
     from engines import default_registry, execute_module
@@ -158,6 +204,25 @@ async def run_engines(args):
     tool_registry = build_detection_tool_registry()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+
+    if args.engine_command == "evaluate":
+        from engines.evaluation import default_cases, run_evaluation, write_evaluation_report
+
+        report = await run_evaluation(default_cases(args.image), registry, tool_registry)
+        write_evaluation_report(report, str(out / "evaluation.json"))
+        if args.json:
+            print(json.dumps(report.to_dict(), indent=2))
+        else:
+            print(f"Evaluation: {report.passed}/{report.total} passed")
+            for result in report.results:
+                print(
+                    f"  [{'PASS' if result.passed else 'FAIL'}] {result.case_id}"
+                    f": {result.engine or 'none'}"
+                    + (" (fallback)" if result.fallback_used else "")
+                )
+                print(f"      {result.detail}")
+            print(f"  artifact: {out / 'evaluation.json'}")
+        return 0 if report.failed == 0 else 1
 
     if args.engine_command == "detect":
         result = await execute_module(
@@ -388,6 +453,17 @@ def main():
     manifest_parser.add_argument("--max-det", dest="max_detections", type=int, default=10, help="Max detections")
     manifest_parser.add_argument("--json", action="store_true", help="Print the full execution as JSON")
 
+    # Detection as a manifest module step with engine fallback
+    engine_manifest_parser = subparsers.add_parser(
+        "detect-engine-manifest",
+        help="Run detection as a manifest module step with engine fallback",
+    )
+    engine_manifest_parser.add_argument("image", help="Input image path")
+    engine_manifest_parser.add_argument("--out", default="output/engine-manifest", help="Workspace/output directory")
+    engine_manifest_parser.add_argument("--confidence", type=float, default=0.25)
+    engine_manifest_parser.add_argument("--max-det", dest="max_detections", type=int, default=10)
+    engine_manifest_parser.add_argument("--json", action="store_true", help="Print the full execution as JSON")
+
     # Engine/module execution: algorithms, modules, fallback
     engines_parser = subparsers.add_parser(
         "engines",
@@ -414,6 +490,14 @@ def main():
     engine_plan.add_argument("--task", default="build", help="Plan task (default: build)")
     engine_plan.add_argument("--out", default="output/engine-plan", help="Output directory")
     engine_plan.add_argument("--json", action="store_true", help="Print the full engine result as JSON")
+
+    engine_evaluate = engine_subparsers.add_parser(
+        "evaluate",
+        help="Run the engine/module evaluation suite",
+    )
+    engine_evaluate.add_argument("--image", default="test.jpg", help="Input image for detection cases")
+    engine_evaluate.add_argument("--out", default="output/evaluation", help="Output directory")
+    engine_evaluate.add_argument("--json", action="store_true", help="Print the full report as JSON")
 
     # SVG generation
     svg_parser = subparsers.add_parser("svg", help="Generate SVG")
@@ -471,6 +555,7 @@ def main():
         "studio": run_studio,
         "detect": run_detection,
         "detect-manifest": run_studio_detect,
+        "detect-engine-manifest": run_detect_engine_manifest,
         "engines": run_engines,
         "svg": run_svg,
         "to3d": run_to3d,

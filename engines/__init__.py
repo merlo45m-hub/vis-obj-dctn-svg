@@ -9,6 +9,7 @@ Placement:
 """
 
 from .base import ExecutionResult, FallbackPolicy, Engine, Module
+from .evaluation import EvaluationCase, EvaluationReport, default_cases, run_evaluation, write_evaluation_report
 from .fallback import execute_module
 from .modules.detection import DETECTION_MODULE, build_detection_tool_registry
 from .modules.reasoning import REASONING_MODULE
@@ -31,6 +32,11 @@ __all__ = [
     "EngineRegistry",
     "execute_module",
     "default_registry",
+    "EvaluationCase",
+    "EvaluationReport",
+    "default_cases",
+    "run_evaluation",
+    "write_evaluation_report",
     "DETECTION_MODULE",
     "REASONING_MODULE",
     "build_detection_tool_registry",
