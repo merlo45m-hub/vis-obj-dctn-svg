@@ -194,6 +194,81 @@ async def run_detect_engine_manifest(args):
     return 0 if execution["success"] else 1
 
 
+async def run_detect_3d(args):
+    """Detect in one image, then build a code-based 3D mesh from the detections."""
+    from orchestrator.contract import build_detect_3d_manifest, execute_manifest
+    from orchestrator.studio import StudioOrchestrator
+
+    manifest = build_detect_3d_manifest(
+        args.image,
+        args.out,
+        confidence=args.confidence,
+        max_detections=args.max_detections,
+        output_format=args.format,
+        backend=args.backend,
+    )
+    workdir = Path(args.out)
+    workdir.mkdir(parents=True, exist_ok=True)
+    (workdir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+    orchestrator = StudioOrchestrator(code_backend=args.backend)
+    execution = await execute_manifest(manifest, orchestrator.tool_registry, args.out)
+
+    model_path = execution["artifacts"].get("model")
+    mesh_info: Optional[Dict[str, Any]] = None
+    mesh_ok = False
+    if model_path:
+        try:
+            import trimesh
+
+            loaded = trimesh.load(model_path)
+            if isinstance(loaded, trimesh.Scene):
+                mesh = loaded.to_geometry() if hasattr(loaded, "to_geometry") else loaded.dump(concatenate=True)
+            else:
+                mesh = loaded
+            mesh_ok = len(mesh.vertices) > 0 and len(mesh.faces) > 0
+            mesh_info = {
+                "path": str(model_path),
+                "vertices": len(mesh.vertices),
+                "faces": len(mesh.faces),
+                "bounds": mesh.bounds.tolist() if mesh.bounds is not None else None,
+            }
+            mesh_ok = bool(mesh_info.get("vertices") and mesh_info.get("faces"))
+        except Exception as exc:
+            mesh_info = {"path": str(model_path), "error": str(exc)}
+            mesh_ok = False
+
+    if args.json:
+        payload = dict(execution)
+        if mesh_info is not None:
+            payload["mesh"] = mesh_info
+        print(json.dumps(payload, indent=2))
+    else:
+        print(f"3D manifest: {'SUCCESS' if execution['success'] else 'FAILED'}")
+        for step in execution["steps"]:
+            print(f"  {step.get('id')}: {step.get('status')}")
+            if step.get("id") == "model" and isinstance(step.get("params"), dict):
+                print(f"    detections: {len(step['params'].get('detections', []))}")
+            if step.get("error"):
+                print(f"    error: {step['error']}")
+        if execution["artifacts"].get("detect"):
+            print(f"  detections: {execution['artifacts']['detect']}")
+        if model_path:
+            print(f"  model: {model_path}")
+        if mesh_info:
+            if mesh_ok:
+                print(f"  mesh: {mesh_info.get('vertices', 0)} vertices, {mesh_info.get('faces', 0)} faces")
+                if mesh_info.get("bounds"):
+                    print(f"  bounds: {mesh_info['bounds']}")
+            else:
+                print(f"  mesh: invalid or empty: {mesh_info}")
+        for artifact in execution["artifacts"].values():
+            print(f"  artifact: {artifact}")
+        for error in execution["errors"]:
+            print(f"  error: {error}")
+    return 0 if execution["success"] and mesh_ok else 1
+
+
 async def run_evaluate_manifest(args):
     """Run an evaluation suite as a manifest gate."""
     from engines import default_registry
@@ -511,6 +586,18 @@ def main():
     evaluate_manifest_parser.add_argument("--out", default="output/evaluation-manifest", help="Workspace/output directory")
     evaluate_manifest_parser.add_argument("--json", action="store_true", help="Print the full execution as JSON")
 
+    three_d_parser = subparsers.add_parser(
+        "3d",
+        help="Detect in one image, then build a code-based 3D mesh from the detections",
+    )
+    three_d_parser.add_argument("image", help="Input image path")
+    three_d_parser.add_argument("--out", default="output/real-3d", help="Workspace/output directory")
+    three_d_parser.add_argument("--format", choices=["stl", "glb"], default="glb", help="3D output format")
+    three_d_parser.add_argument("--backend", choices=["auto", "openscad", "trimesh"], default="trimesh", help="3D code backend")
+    three_d_parser.add_argument("--confidence", type=float, default=0.25, help="Detection confidence")
+    three_d_parser.add_argument("--max-det", dest="max_detections", type=int, default=10, help="Max detections")
+    three_d_parser.add_argument("--json", action="store_true", help="Print the full execution as JSON")
+
     # Engine/module execution: algorithms, modules, fallback
     engines_parser = subparsers.add_parser(
         "engines",
@@ -605,6 +692,7 @@ def main():
         "detect-manifest": run_studio_detect,
         "detect-engine-manifest": run_detect_engine_manifest,
         "evaluate-manifest": run_evaluate_manifest,
+        "3d": run_detect_3d,
         "engines": run_engines,
         "svg": run_svg,
         "to3d": run_to3d,

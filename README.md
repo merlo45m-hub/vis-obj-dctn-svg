@@ -53,7 +53,7 @@ This is a real tool slice end to end: real input → real model → real artifac
 
 `orchestrator/contract.py` builds manifests and validates them before execution. The registry validates parameters and output contracts; fake adapters are rejected in real manifests; execution stops at the first failure and keeps partial artifacts. `tests/test_contract.py` covers valid execution, unknown tool, missing dependency, invalid parameter, cycle, fake rejection, and stop-on-failure. See `docs/studio-contract.md` for the schema, failure matrix, and rules.
 
-38 tests pass: 8 contract tests, 8 studio-loop wiring tests, 8 engine tests, 6 manifest-engine tests, 2 evaluation-gate tests, and 6 custom-suite/manifest-gate tests. The studio-loop tests are wiring checks, not product tests.
+41 tests pass: 8 contract tests, 8 studio-loop wiring tests, 8 engine tests, 6 manifest-engine tests, 2 evaluation-gate tests, 6 custom-suite/manifest-gate tests, and 3 detect-to-3D manifest tests. The studio-loop tests are wiring checks, not product tests.
 
 ### Algorithms, modules, and engines
 
@@ -71,9 +71,9 @@ Verified:
 
 See `docs/engines-modules.md` for contracts, the fallback procedure, the improvement loop, and limits.
 
-### Prototype: broad studio loop
+### Real 3D slice (detect → manifest → mesh)
 
-The broad `studio` command runs detect → SVG → code-based 3D → memory and writes a manifest. It is a prototype loop, not yet the manifest/execution path; the code-based 3D adapter (`to3d/code_adapter.py`) works for primitives via OpenSCAD/trimesh, but the real detector → 3D manifest slice is the next step. The 8 studio tests use fake tools to prove the loop wiring; they do not prove the product.
+`main.py 3d test.jpg` runs the manifest contract: `detect` → `model`, with the detections passed by `${steps.detect.data.detections}`. The 3D adapter makes primitives from the boxes via trimesh (or OpenSCAD when selected), and the CLI loads the GLB and reports vertices/faces/bounds. Real run on `test.jpg`: 3 detections, 108 vertices / 204 faces, `test_code.glb`; see `docs/real-3d-slice.md` for the manifest, reference rules, and evidence. This is code-based primitives, not photogrammetry or mesh diffusion. The broad `studio` loop is still a prototype; its 8 fake-tool tests are wiring checks, not product proof.
 
 ### Partial / still owed
 
@@ -108,8 +108,9 @@ venv/bin/python main.py engines evaluate --image test.jpg --out output/evaluatio
 venv/bin/python main.py engines evaluate --suite evaluation_cases.example.json --image test.jpg --out output/evaluation-custom
 venv/bin/python main.py evaluate-manifest --suite evaluation_cases.example.json --image test.jpg --out output/evaluation-manifest
 venv/bin/python main.py detect-engine-manifest test.jpg --out output/engine-manifest
+venv/bin/python main.py 3d test.jpg --out output/real-3d --format glb --backend trimesh
 
-# CI (portable runner; real evaluation only when test.jpg/model exist)
+# CI (portable runner; real evaluation/3D only when test.jpg/model exist)
 PYTHON=venv/bin/python bash scripts/ci.sh
 
 # Prototype broad loop (uses the real tool adapters where available)
@@ -161,14 +162,15 @@ A manifest is immutable and explicit: request id, intent, workspace, `test_mode`
 - `tests/test_manifest_engines.py` — manifest module-step validation/execution/fallback tests.
 - `tests/test_evaluation.py` — semantic vs availability fallback gate tests.
 - `tests/test_evaluation_cases.py` — custom suite loading and manifest evaluate-step success/failure/valuation tests.
+- `tests/test_detect_3d.py` — detect-to-3D manifest reference wiring, undeclared-dependency rejection, and stop-on-failure tests.
 - `tests/test_studio.py` — broad loop wiring tests (fake tools).
 - `requirements.txt` — Python dependencies.
 
 ## Status and roadmap
 
-- Status: real detection slice verified through the manifest/execution contract (3 detections on a real image); engine layer verified with primary YOLO, forced contour fallback, deterministic planning, evaluation harness (3/3 normal, 2/3 with model unavailable and the semantic fallback gate firing), manifest module steps (primary/fallback recorded), custom evaluation suites (JSON case types), a manifest evaluation gate (3/3 normal; 2/3 and step failure with the model unavailable), and the portable CI runner (38 tests pass). The broad studio loop and code-based 3D adapter are prototypes; the phone UI and the full app-level AI Studio surface follow.
-- Roadmap: more modules/model-backed reasoning → real 3D slice (real detections → manifest → mesh) → phone UI → full studio flows → preview/diff/iterate.
-- Known issues: pinned model hashes not recorded; contour fallback is generic and may be empty/noisy; reasoning is deterministic, not model-backed; the default suite uses `test.jpg` and the sample image/model are local assets, so hosted CI skips the real slice; the Gitea Actions workflow has not run on a hosted runner yet; broad studio not manifest-driven; TripoSR/LLM/memory/audio partial; broad studio dependencies and real SVG/LLM/memory runs unverified; the contract/fake/stop/engine/evaluation/suite behavior is tested, while the product claim is only the detection slice.
+- Status: real detection slice verified through the manifest/execution contract (3 detections on a real image); engine layer verified with primary YOLO, forced contour fallback, deterministic planning, evaluation harness (3/3 normal, 2/3 with model unavailable and the semantic fallback gate firing), manifest module steps (primary/fallback recorded), custom evaluation suites (JSON case types), a manifest evaluation gate (3/3 normal; 2/3 and step failure with the model unavailable), a real detect-to-3D manifest slice (3 detections → GLB, 108 vertices / 204 faces, model restored after forced runs), and the portable CI runner (41 tests pass). The broad studio loop is a prototype; the 3D output is code-based primitives, not a reconstructed object; the phone UI and the full app-level AI Studio surface follow.
+- Roadmap: more modules/model-backed reasoning → phone UI → full studio flows → preview/diff/iterate.
+- Known issues: pinned model hashes not recorded; contour fallback is generic and may be empty/noisy; 3D is code-based primitives (boxes/cylinders), not photogrammetry or mesh diffusion; the broad studio loop is still a prototype; reasoning is deterministic, not model-backed; the default suite uses `test.jpg` and the sample image/model are local assets, so hosted CI skips the real slice; the Gitea Actions workflow has not run on a hosted runner yet; TripoSR/LLM/memory/audio partial; broad studio dependencies and real SVG/LLM/memory runs unverified; the contract/fake/stop/engine/evaluation/suite/3D behavior is tested, while the full app-level AI Studio claim is not yet met.
 
 ## Local-first and privacy
 

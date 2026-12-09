@@ -105,9 +105,9 @@ Real slice evidence (2026-12-09):
 
 Caveat: the detector model URL is pinned in `config/models.yaml`, but a verifiable SHA256 is not yet recorded. The run proves the tool path, not model provenance. Add the hash before treating the download as reproducible.
 
-## Next slice
+## 3D slice and next work
 
-The 3D adapter (`to3d/code_adapter.py`) is a real code-based path for primitives, but it has not been exercised with the real detection output through the manifest. The next slice is: real detections → 3D manifest step (`convert_2d_to_3d_code`) → mesh artifact, with the same validation/stop/partial rules. After that, the SVG/LLM/memory slices and the phone UI.
+The 3D adapter (`to3d/code_adapter.py`) is a real code-based path for primitives; the real detector → manifest → mesh slice is implemented and verified (`main.py 3d test.jpg`, 108 vertices / 204 faces). See `docs/real-3d-slice.md`. The forced model-unavailable run stops at detect with no mesh; after that, the SVG/LLM/memory slices and the phone UI.
 
 ## Reproduce
 

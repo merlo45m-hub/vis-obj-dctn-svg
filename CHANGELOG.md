@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-09 — Real detect-to-3D manifest slice
+
+- Added `${steps.<id>.data.<path>}` output references to the manifest contract: declared dependencies are required, validation uses schema-typed placeholders for references, execution resolves the real values, and step records include the resolved parameters.
+- Added `build_detect_3d_manifest` and `main.py 3d`: detect → model through the contract, writes `detections.json` and a GLB/SCAD, loads the mesh with trimesh, and exits non-zero if the manifest fails or the mesh is empty/invalid.
+- Added `tests/test_detect_3d.py` (3 tests): reference wiring, undeclared-dependency rejection, and stop-and-keep-detections.
+- Real evidence: 3 detections → a 4,668-byte GLB (108 vertices / 204 faces; bounds from `[3.249, 22.795, 0.0]` to `[70.801, 56.608, 47.571]`) and a 405-byte SCAD; 41 tests pass. Forced model-unavailable run stops at detect with no mesh; the model is restored.
+- Docs: `docs/real-3d-slice.md`; README/studio-contract/engines-modules updated; the CI script runs the real 3D when `test.jpg`/the model exist.
+- Limits: code-based primitives (boxes/cylinders), not photogrammetry or mesh diffusion; broad studio prototype; phone UI; model-backed reasoning; detector SHA256 still missing; hosted runner not proven.
+
 ## 2026-12-09 — Custom evaluation suites, CI entrypoint, and manifest evaluation gate
 
 - Added declarative suite loading (`engines/evaluation.py` `load_cases`): case types `detection_semantic`, `detection_availability`, and `reasoning_plan`; JSON file, dict, or list; unknown types fail loudly instead of passing.

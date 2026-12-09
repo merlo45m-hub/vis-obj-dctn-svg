@@ -12,6 +12,7 @@ if [[ -f test.jpg && -f models/yolov10n.onnx ]]; then
     --suite evaluation_cases.example.json \
     --image test.jpg \
     --out output/evaluation-manifest
+  "$PYTHON" main.py 3d test.jpg --out output/real-3d --format glb --backend trimesh
 else
   echo "Real evaluation skipped: test.jpg/model not present"
 fi
