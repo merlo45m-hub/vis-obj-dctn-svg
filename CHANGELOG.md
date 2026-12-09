@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-09 — Model watch and cron
+
+- Added `scripts/model_watch.py` and `config/model_watch.json`: pinned HF/GitHub source checks with state, updates/auth-required/errors/no-source, and a category candidate radar with optional pipeline filters. The watcher is stdlib-only, never downloads, and supports `--quiet` for cron. Reports/state are local and gitignored.
+- First pinned run: 14 entries — 10 unchanged/public, 3 `auth_required` (`VA3C/TripoSR`, `NVIDIA/Nemotron-3.5-Rerank`, `ayeeyokoris/MOSS-TTS-Nano-100M-SO-EN-HD`), 1 `no_source` (`ultimate-svg`). The radar found 21 candidates across 8 queries; TTS/ASR returned zero after pipeline filters; new leads included SVG GGUF and small language models. These are candidates for review, not recommendations or auto-upgrades.
+- Cron: phone scripts `model_watch_pinned.sh` (every 6h), `model_watch_discover.sh` (Mondays 08:00), and a one-shot smoke that delivered the first pinned report to Telegram (job `462b970daf90`, message id 29406). Recurring jobs: pinned `6b01c7d9bf19`, radar `1251456d1d0d`; both silent when healthy.
+- Docs: `docs/model-watch.md`; README/CHANGELOG updated; `reports/` gitignored. HF token support via `HF_TOKEN`, `/root/.huggingface/token`, or `/root/secrets/hf_token`; the token is never printed.
+- Limits: no auto-download; the radar is not size-filtered and can be noisy; three repos need token/access; `ultimate-svg` has no source; detector SHA256 still missing; hosted runner not proven.
+
 ## 2026-12-09 — Real detect-to-3D manifest slice
 
 - Added `${steps.<id>.data.<path>}` output references to the manifest contract: declared dependencies are required, validation uses schema-typed placeholders for references, execution resolves the real values, and step records include the resolved parameters.
