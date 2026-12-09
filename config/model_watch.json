@@ -11,13 +11,13 @@
       "note": "GitHub release; local model is 9,386,466 bytes"
     },
     {
-      "id": "triposr",
+      "id": "tripo-fp16-fresh",
       "category": "reconstruction",
       "source": "huggingface",
-      "repo_id": "VA3C/TripoSR",
+      "repo_id": "fastforks/triposr-fp16",
       "revision": "main",
-      "local_path": "models/triposr",
-      "note": "API returned 401; may be gated/private or need auth"
+      "local_path": null,
+      "note": "Fresh TripoSR fp16 alternative; released 2026-12-08; ~0.84GB repo; not downloaded"
     },
     {
       "id": "inkling",
@@ -56,13 +56,13 @@
       "note": "Download-script source"
     },
     {
-      "id": "nemotron-rerank",
+      "id": "bge-reranker-onnx-fresh",
       "category": "reranker",
       "source": "huggingface",
-      "repo_id": "NVIDIA/Nemotron-3.5-Rerank",
+      "repo_id": "JLCorchero/bge-reranker-v2-m3-onnx-int8",
       "revision": "main",
-      "local_path": "models/nemotron-3.5-rerank-1b.onnx",
-      "note": "Official repo; API returned 401; may be gated"
+      "local_path": null,
+      "note": "Fresh BGE reranker v2-m3 ONNX int8; released 2026-12-07; ~1.36GB repo; not downloaded"
     },
     {
       "id": "nemotron-rerank-onnx",
@@ -92,13 +92,13 @@
       "note": "Safetensors only in the checked repo; ONNX conversion needed"
     },
     {
-      "id": "moss-tts",
+      "id": "hn-voice-en-indian-fresh",
       "category": "tts",
       "source": "huggingface",
-      "repo_id": "ayeeyokoris/MOSS-TTS-Nano-100M-SO-EN-HD",
+      "repo_id": "hereandnowai/hn-voice-indian-english",
       "revision": "main",
-      "local_path": "models/moss-tts-nano.onnx",
-      "note": "API returned 401; may be gated; ONNX may not exist"
+      "local_path": null,
+      "note": "Fresh Indian-English voice/TTS model; released 2026-12-04; ~0.14GB repo; not downloaded"
     },
     {
       "id": "gigaam-asr",
