@@ -21,24 +21,49 @@ Google AI Studio is remote. This is the local version: small, cutting-edge model
 - Audio: speech/text/audio understanding and generation (partial in the current build).
 - Multi-step projects: "build a little game with a 3D player and a score screen" → plan → artifacts → check → refine.
 
-
 ## Architecture
 
 - **Chat/orchestration surface** — the "What are we building today?" prompt, project state, progress, previews, and the artifact inspector.
-- **Orchestrator** — the brain that turns the request into a plan, selects models/tools, runs the loop, and synthesizes the result. `orchestrator/` holds the loop and tool definitions.
+- **Orchestrator** — the brain that turns the request into a plan, selects models/tools, runs the loop, and synthesizes the result. `orchestrator/` holds the loop, manifest/execution contract, and tool definitions.
 - **Model router/registry** — picks the right local model by task (vision, code, 3D, text, audio). `config/models.yaml` and `config/settings.yaml` hold the model/settings surface.
-- **Tool/agent layer** — callable capabilities: detection, SVG generation, 3D conversion, memory/retrieval, audio, workspace/file tools. Each tool is a step the orchestrator can select.
+- **Tool/agent layer** — callable capabilities: detection, SVG generation, 3D conversion, memory/retrieval, audio, workspace/file tools. Each tool has an input schema, output contract, and adapter metadata.
 - **Workspace/artifact engine** — one workspace per project; files, assets, outputs, previews; the edit/check/diff loop.
 - **Local runtime** — Android/Termux + MagicDesk/Shroot for the heavier local stack; on-device inference; local vector memory; no cloud egress. `scripts/install_shroot_heavy.sh` and `scripts/download_models.py` are the intake/setup path.
 - **Pipeline** — image → detection → SVG/2D → 3D (the current core path), plus the text/tool orchestration layer.
 
+## Current build — verified vs prototype (2026-12-09)
 
-## Current build
+### Real slice: detection through the manifest contract
 
-- **Working:** object detection (YOLO11n/YOLOv10n ONNX, COCO), SVG generation (ERNIE Unlimited SVG / Sico-GUI-2B GGUF), `pipeline --no-3d` detect→SVG→memory, the `studio` CLI with manifest output, the code-based 3D adapter (OpenSCAD or trimesh fallback), the tool registry, and the smoke/studio tests. The orchestrator package and tool definitions are in place.
-- **Partial:** 2D→3D conversion is a stub/fails loudly when a mesh is requested; memory is a Termux mock by default (ChromaDB on Shroot); audio is partial/placeholder. The MCP client syntax error is fixed; the model downloader now refuses models without a verifiable SHA256 unless `--allow-unverified` is passed; a smoke test covers the tool registry and MCP compile. Pinned model hashes/URLs and the full app/3D paths are still owed.
-- **Next:** The studio slice is in: CLI, manifest, code-based 3D adapter, and 8 passing tests. The next checkpoint is the real model-dependent end-to-end run (YOLO/SVG/memory) and the phone UI; after that, the full AI Studio UI — the "what are we building today?" chat, the app/game/3D generation flows, preview/diff/iterate, and the model-router/agent registry — follows. This repo is the foundation for that surface.
+`main.py detect-manifest` builds a one-step manifest, validates it against the tool registry, executes the real YOLOv10n detector, and writes `detections.json`, `execution.json`, and `steps/detect.json`.
 
+Verified on 2026-12-09 with the real model and a real image:
+
+- Model: `models/yolov10n.onnx` (9,386,466 bytes, URL in `config/models.yaml`).
+- Input: `test.jpg` (72,937 bytes).
+- Command: `venv/bin/python main.py detect-manifest test.jpg --out output/real-test --json`.
+- Result: `success: true`, 3 detections — person 0.947, sports ball 0.922, person 0.351.
+- Artifacts: `output/real-test/detections.json`, `output/real-test/execution.json`, `output/real-test/steps/detect.json`.
+- Smoke path: `venv/bin/python scripts/real_detection_smoke.py test.jpg --out output/real-smoke.json` prints the same detections and writes the JSON.
+
+This is a real tool slice end to end: real input → real model → real artifact → real execution record.
+
+### Manifest/execution contract
+
+`orchestrator/contract.py` builds manifests and validates them before execution. The registry validates parameters and output contracts; fake adapters are rejected in real manifests; execution stops at the first failure and keeps partial artifacts. `tests/test_contract.py` covers valid execution, unknown tool, missing dependency, invalid parameter, cycle, fake rejection, and stop-on-failure. See `docs/studio-contract.md` for the schema, failure matrix, and rules.
+
+16 tests pass: 8 contract tests and 8 studio-loop tests. The studio-loop tests use fake tools and are **wiring checks, not product tests**.
+
+### Prototype: broad studio loop
+
+The broad `studio` command runs detect → SVG → code-based 3D → memory and writes a manifest. It is a prototype loop, not yet the manifest/execution path; the code-based 3D adapter (`to3d/code_adapter.py`) works for primitives via OpenSCAD/trimesh, but the real detector → 3D manifest slice is the next step. The 8 studio tests use fake tools to prove the loop wiring; they do not prove the product.
+
+### Partial / still owed
+
+- TripoSR/LLM/memory/audio integrations are partial; memory is a mock/default and audio is partial.
+- The phone UI and the full app-level AI Studio surface are not built.
+- Model provenance: the detector URL is pinned, but a verifiable SHA256 is not recorded; add it before treating the download as reproducible.
+- Broad studio dependencies (llama.cpp/chromadb paths) and the real SVG/LLM/memory model runs are not verified here.
 
 ## How the loop works
 
@@ -48,37 +73,64 @@ Google AI Studio is remote. This is the local version: small, cutting-edge model
 4. You see the result, preview, and diff; ask for a change; it loops.
 5. Everything stays local: model files, workspace, memory, and outputs.
 
+## Usage
+
+```bash
+cd /root/vis-obj-dctn-svg
+
+# Real detection slice: manifest -> validate -> execute -> artifacts
+venv/bin/python main.py detect-manifest test.jpg --out output/real-test --json
+
+# Real detector smoke test (no manifest)
+venv/bin/python scripts/real_detection_smoke.py test.jpg --out output/real-smoke.json
+
+# Prototype broad loop (uses the real tool adapters where available)
+venv/bin/python main.py studio test.jpg --prompt "make a scene" --no-memory
+
+# Tests
+venv/bin/python -m pytest -q
+```
+
+The broad `studio` loop is not the same as `detect-manifest`; use the latter for the verified first slice.
+
+## Manifest contract (short)
+
+A manifest is immutable and explicit: request id, intent, workspace, `test_mode`, steps with `id`, `tool`, `params`, `depends_on`, and `expected_artifact` (kind/path/validate). Tools have JSON Schema inputs and output contracts (`json`, `svg`, `mesh`); the registry rejects missing/unknown/mistyped parameters and contract violations. Execution validates the manifest first, runs in dependency order, writes per-step records, persists and checks artifacts, stops at the first failure, and writes `execution.json` without rewriting the manifest. Fake tools require `test_mode: true` and are rejected in real manifests. Details and the reproduce commands: `docs/studio-contract.md`.
+
 ## Local assets and models
 
-- Detection: YOLO11n/YOLOv10n ONNX (COCO).
+- Detection: YOLOv10n ONNX (COCO); the real slice uses `models/yolov10n.onnx`.
 - SVG: ERNIE Unlimited SVG, Sico-GUI-2B (GGUF).
-- 3D: TripoSplat ONNX / TripoSR (stub in the current pipeline).
+- 3D: TripoSplat ONNX / TripoSR (stub in the current pipeline); the code-based adapter uses OpenSCAD/trimesh primitives.
 - Memory: local vector store (Termux mock / ChromaDB on Shroot).
 - Audio: TTS/ASR/audio understanding (partial).
-- The model downloader is the intake point; verify URLs/hashes before relying on a model. Several entries are commented out/placeholder.
-
+- The model downloader is the intake point; verify URLs/hashes before relying on a model. Several entries are commented out/placeholder, and the downloader refuses models without a verifiable SHA256 unless `--allow-unverified`.
 
 ## Repository layout
 
-- `main.py` — pipeline and studio CLI entry point.
-- `orchestrator/` — orchestrator loop, studio loop/manifest, and tool definitions.
+- `main.py` — pipeline, studio, and `detect-manifest` CLI entry point.
+- `orchestrator/` — orchestrator loop, studio loop, manifest/execution contract, and tool definitions.
+- `orchestrator/contract.py` — manifest build/validation/execution.
+- `orchestrator/tools.py` — tool registry, schemas, output contracts, fake metadata.
 - `detection/` — object detection.
 - `svg_gen/` — SVG/vector generation.
 - `to3d/` — 2D→3D conversion (TripoSR stub and code-based adapter).
 - `to3d/code_adapter.py` — OpenSCAD/trimesh code-based 3D fallback.
-- `orchestrator/studio.py` — studio loop and artifact manifest.
+- `orchestrator/studio.py` — broad studio loop and artifact manifest (prototype).
 - `memory/` — vector memory/retrieval.
 - `audio/` — audio processing.
 - `config/` — model/settings.
-- `scripts/` — model download, Shroot install, MCP pipeline server.
+- `scripts/` — model download, Shroot install, MCP pipeline server, real detector smoke.
+- `docs/studio-contract.md` — manifest/tool/execution contract.
+- `tests/test_contract.py` — manifest/execution contract tests.
+- `tests/test_studio.py` — broad loop wiring tests (fake tools).
 - `requirements.txt` — Python dependencies.
 
 ## Status and roadmap
 
-- Status: local vision pipeline + orchestration scaffold; the Phase 1 studio slice is in (CLI, manifest, code-based 3D adapter, 8 tests). The next checkpoint is the real model-dependent end-to-end run and the phone UI; the full app-level AI Studio UI follows.
-- Roadmap: chat UI ("what are we building today?") → model router/agent registry → 3D/game/app generation → preview/diff/iterate → memory/audio integration → polish.
-- Known issues: pinned model URLs/hashes, the real YOLO/SVG/memory model stack, 3D/memory/audio stubs, the chat/orchestrator LLM stub, and no CI yet; the MCP syntax error, unverified downloads, studio orchestration, and the code-based 3D adapter are fixed.
-
+- Status: real detection slice verified through the manifest/execution contract (3 detections on a real image); 16 tests passing (8 contract + 8 wiring). The broad studio loop and code-based 3D adapter are prototypes; the phone UI and the full app-level AI Studio surface follow.
+- Roadmap: real 3D slice (real detections → manifest → mesh) → SVG/LLM/memory model runs → phone UI → full studio flows → preview/diff/iterate.
+- Known issues: pinned model hashes not recorded; broad studio not manifest-driven; TripoSR/LLM/memory/audio partial; broad studio dependencies and real SVG/LLM/memory runs unverified; no CI yet; the contract/fake/stop behavior is tested, while the product claim is only the detection slice.
 
 ## Local-first and privacy
 
