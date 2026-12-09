@@ -63,3 +63,11 @@ Cron jobs: pinned `6b01c7d9bf19` (next 20:37), daily radar `1251456d1d0d` / `mod
 - `ultimate-svg` has no known source; the pinned config needs a repo/URL before it can be tracked.
 - Detector SHA256 is still unrecorded; the watcher checks the GitHub release, not model provenance.
 - The watcher is not covered by the pytest suite; it was verified by manual pinned/discover runs, quiet runs, and the cron smoke delivery.
+
+## Verification
+
+- Polarity: cleared `ridloabelian/turath-dalil-reranker-nli-onnx` from `discover_seen`; a quiet run printed exactly that candidate (1 new, 18 excluded). Restored the state; the next quiet run produced 0 bytes.
+- Token path: with `HF_TOKEN=invalid` and a temporary state/report, the pinned check exited 0 with 3 `auth_required` (HTTP 401), 0 errors, and 1 `no_source`; it reported the access path instead of crashing.
+- Cron smoke: job `de6616dbbab6` (`model-watch-daily-smoke`) ran the non-quiet discover and delivered to Telegram (message id 29506). The recurring `model-watch-daily` job remains quiet and now has catch-up enabled.
+- Production path: the phone `model_watch_discover.sh` quiet run exited 0 with no model output.
+
