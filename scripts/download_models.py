@@ -120,6 +120,8 @@ def download_file(url: str, dest: Path, expected_sha256: str = None) -> bool:
         print()  # Newline after progress
 
         # Verify checksum if provided
+        if expected_sha256 == "placeholder":
+            print("  WARNING: no checksum verification for this download")
         if expected_sha256 and expected_sha256 != "placeholder":
             actual = hashlib.sha256(dest.read_bytes()).hexdigest()
             if actual != expected_sha256:
@@ -163,6 +165,7 @@ def main():
     parser.add_argument("--category", choices=["critical", "high", "optional", "all"], default="critical")
     parser.add_argument("--list", action="store_true", help="List available models")
     parser.add_argument("--verify", action="store_true", help="Verify existing models")
+    parser.add_argument("--allow-unverified", action="store_true", help="Download models without a verifiable SHA256 (not recommended)")
     args = parser.parse_args()
 
     models_dir = Path(args.models_dir)
@@ -208,13 +211,21 @@ def main():
             success += 1
             continue
 
+        expected_sha = info.get("sha256")
+        if not expected_sha or expected_sha == "placeholder":
+            if not args.allow_unverified:
+                print(f"  {name}: SKIPPED (no verifiable SHA256; use --allow-unverified to override)")
+                failed += 1
+                continue
+            print(f"  {name}: WARNING downloading without a checksum (--allow-unverified)")
+
         if info.get("is_folder"):
             if download_folder(info["url"], dest):
                 success += 1
             else:
                 failed += 1
         else:
-            if download_file(info["url"], dest, info.get("sha256")):
+            if download_file(info["url"], dest, expected_sha):
                 success += 1
             else:
                 failed += 1
