@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 
+from .template import generate_template_svg
+
 try:
     from llama_cpp import Llama
     LLAMA_CPP_AVAILABLE = True
@@ -221,7 +223,10 @@ def _get_ensemble(config: Optional[Dict] = None) -> SVGGeneratorEnsemble:
 
 
 async def generate_svg(prompt: str, style: str = "auto", width: int = 512,
-                       height: int = 512, config: Optional[Dict] = None) -> Dict[str, Any]:
+                       height: int = 512, config: Optional[Dict] = None,
+                       detections: Optional[List[Dict[str, Any]]] = None,
+                       source_width: float = 512,
+                       source_height: float = 512) -> Dict[str, Any]:
     """
     Generate SVG from prompt using ensemble.
 
@@ -253,6 +258,8 @@ async def generate_svg(prompt: str, style: str = "auto", width: int = 512,
 
         # Auto: use ensemble
         result = ensemble.generate(prompt, width, height, strategy="weighted")
+        if not result.get("svg") or len(result["svg"].strip()) < 50:
+            raise RuntimeError("SVG generator returned empty output")
         return {
             "success": True,
             "svg": result["svg"],
@@ -262,8 +269,18 @@ async def generate_svg(prompt: str, style: str = "auto", width: int = 512,
         }
 
     except Exception as e:
-        logger.exception("SVG generation failed")
-        return {"success": False, "error": str(e), "svg": ""}
+        logger.warning("SVG model unavailable or failed; using template: %s", e)
+        fallback = generate_template_svg(
+            prompt,
+            detections=detections,
+            width=width,
+            height=height,
+            style=style,
+            source_width=source_width,
+            source_height=source_height,
+        )
+        fallback["model_error"] = str(e)
+        return fallback
 
 
 async def refine_svg(svg_content: str, instructions: str, config: Optional[Dict] = None) -> Dict[str, Any]:
