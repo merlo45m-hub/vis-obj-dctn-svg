@@ -1,4 +1,5 @@
 import asyncio
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,7 +44,10 @@ async def default_local_model(prompt, detections, output_format="glb", **kwargs)
         },
     }
 
-def make_registry(detect=None, svg=None, three=None, log=None, local_model=None):
+async def default_cloud_model(prompt, detections, output_format="glb", **kwargs):
+    return {"success": False, "error": "cloud_model: test unavailable"}
+
+def make_registry(detect=None, svg=None, three=None, log=None, local_model=None, cloud_model=None):
     registry = ToolRegistry()
 
     def add(name, function, required, properties, output_contract):
@@ -97,6 +101,13 @@ def make_registry(detect=None, svg=None, three=None, log=None, local_model=None)
     add(
         "local_model",
         local_model or default_local_model,
+        ["prompt"],
+        {"prompt": {"type": "string"}, "detections": {"type": "array"}, "output_format": {"type": "string"}},
+        {"kind": "json", "validate": "plan"},
+    )
+    add(
+        "cloud_model",
+        cloud_model or default_cloud_model,
         ["prompt"],
         {"prompt": {"type": "string"}, "detections": {"type": "array"}, "output_format": {"type": "string"}},
         {"kind": "json", "validate": "plan"},
@@ -196,6 +207,104 @@ class StudioOrchestratorTest(unittest.TestCase):
             [step["name"] for step in manifest["steps"]],
             ["detect_objects", "local_model", "generate_svg", "convert_2d_to_3d_code", "log_project"],
         )
+
+    def test_cloud_failover_falls_back_to_local(self):
+        orchestrator = StudioOrchestrator(tool_registry=make_registry())
+        manifest = asyncio.run(orchestrator.run(
+            str(self.input),
+            prompt="test",
+            enable_3d=True,
+            enable_memory=False,
+            output_format="stl",
+            backend="test",
+            output_dir=str(Path(self.tempdir.name) / "out_failover"),
+            provider="cloud",
+        ))
+        self.assertTrue(manifest["success"])
+        self.assertEqual(manifest["artifacts"]["model_provider"], "local")
+        self.assertEqual(manifest["artifacts"]["failover"]["from"], "cloud")
+        self.assertEqual(manifest["artifacts"]["failover"]["to"], "local")
+        step_names = [step["name"] for step in manifest["steps"]]
+        self.assertIn("cloud_model", step_names)
+        self.assertIn("local_model", step_names)
+        cloud_step = next(step for step in manifest["steps"] if step["name"] == "cloud_model")
+        self.assertEqual(cloud_step["status"], "failed")
+        self.assertTrue(any("falling back to local_model" in warning for warning in manifest["warnings"]))
+        session_path = Path(manifest["artifacts"]["session_path"])
+        self.assertTrue(session_path.exists())
+        session = json.loads(session_path.read_text(encoding="utf-8"))
+        self.assertEqual(session["provider"], "local")
+
+    def test_cloud_failure_without_fallback(self):
+        orchestrator = StudioOrchestrator(tool_registry=make_registry())
+        manifest = asyncio.run(orchestrator.run(
+            str(self.input),
+            prompt="test",
+            enable_3d=False,
+            enable_memory=False,
+            output_dir=str(Path(self.tempdir.name) / "out_nofallback"),
+            provider="cloud",
+            fallback_local=False,
+        ))
+        self.assertFalse(manifest["success"])
+        self.assertTrue(any(error.startswith("cloud_model:") for error in manifest["errors"]))
+        self.assertNotIn("local_model", [step["name"] for step in manifest["steps"]])
+
+    def test_resume_skips_completed_steps(self):
+        counts = {"detect": 0, "local": 0, "svg": 0, "log": 0}
+        state = {"fail_svg": True}
+
+        async def detect(**kwargs):
+            counts["detect"] += 1
+            return await default_detect(**kwargs)
+
+        async def local(**kwargs):
+            counts["local"] += 1
+            return await default_local_model(**kwargs)
+
+        async def svg(**kwargs):
+            counts["svg"] += 1
+            if state["fail_svg"]:
+                state["fail_svg"] = False
+                return {"success": False, "error": "svg down"}
+            return await default_svg(**kwargs)
+
+        async def log(**kwargs):
+            counts["log"] += 1
+            return await default_log(**kwargs)
+
+        orchestrator = StudioOrchestrator(tool_registry=make_registry(detect=detect, local_model=local, svg=svg, log=log))
+        out = str(Path(self.tempdir.name) / "out_resume")
+        first = asyncio.run(orchestrator.run(
+            str(self.input),
+            prompt="test",
+            enable_3d=False,
+            enable_memory=True,
+            output_dir=out,
+            session_id="s_resume",
+            provider="local",
+        ))
+        self.assertFalse(first["success"])
+        self.assertTrue(any(error.startswith("generate_svg:") for error in first["errors"]))
+        self.assertEqual(counts["detect"], 1)
+        self.assertEqual(counts["local"], 1)
+        second = asyncio.run(orchestrator.run(
+            str(self.input),
+            prompt="test",
+            enable_3d=False,
+            enable_memory=True,
+            output_dir=out,
+            session_id="s_resume",
+            resume=True,
+            provider="local",
+        ))
+        self.assertTrue(second["success"])
+        self.assertTrue(second.get("resumed"))
+        self.assertEqual(counts["detect"], 1)
+        self.assertEqual(counts["local"], 1)
+        self.assertEqual(counts["svg"], 2)
+        self.assertEqual(counts["log"], 1)
+        self.assertTrue(Path(second["artifacts"]["svg_path"]).exists())
 
     def test_openscad_code_and_trimesh_export(self):
         from to3d.code_adapter import convert_2d_to_3d_code, generate_openscad_code
