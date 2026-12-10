@@ -82,7 +82,58 @@ class StudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun send(prompt: String) {
-        runBuild(prompt, null, false)
+        if (isSimpleChat(prompt)) {
+            runQuickChat(prompt)
+        } else {
+            runBuild(prompt, null, false)
+        }
+    }
+
+    private fun isSimpleChat(prompt: String): Boolean {
+        val text = prompt.trim().lowercase()
+        if (text.length > 80) return false
+        val buildWords = listOf(
+            "build", "make", "create", "app", "website", "web", "3d", "model",
+            "game", "code", "add", "change", "revise", "fix", "design", "screen"
+        )
+        if (buildWords.any { text.contains(it) }) return false
+        return text.length <= 60 && (
+            text.matches(Regex("^(hi|hey|hello|yo|how are you|how's it going|thanks|thank you|bye|good morning|good evening|good night)[?!.]*$")) ||
+            text.startsWith("hey ") || text.startsWith("hi ") || text.startsWith("hello ")
+            )
+    }
+
+    private fun runQuickChat(prompt: String) {
+        viewModelScope.launch {
+            _status.value = "Answering..."
+            _messages.value += ChatItem(
+                id = UUID.randomUUID().toString(),
+                kind = ChatKind.STATUS,
+                text = "Answering..."
+            )
+            val reply = try {
+                withTimeout(20_000) {
+                    withContext(Dispatchers.IO) {
+                        val engine = LocalModelClient.checkEngine()
+                        if (!engine.ok || engine.model.isBlank()) throw Exception("Local engine is not running")
+                        LocalModelClient.chat(
+                            model = engine.model,
+                            system = "You are a concise local assistant. Answer briefly. Do not start building an app unless the user clearly asks for one.",
+                            user = prompt,
+                            maxTokens = 100
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                ""
+            }
+            _messages.value += ChatItem(
+                id = UUID.randomUUID().toString(),
+                kind = ChatKind.ASSISTANT,
+                text = reply.ifBlank { "Hey — I'm here. What would you like to build or ask about?" }
+            )
+            _status.value = "Ready"
+        }
     }
 
     fun revise(prompt: String) {

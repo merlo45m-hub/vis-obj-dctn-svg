@@ -218,8 +218,8 @@ fun InputRow(viewModel: StudioViewModel, building: Boolean) {
             value = text,
             onValueChange = { text = it },
             modifier = Modifier.weight(1f),
-            label = { Text("What are we building today?") },
-            placeholder = { Text("Describe the app you want...") },
+            label = { Text("What would you like to do?") },
+            placeholder = { Text("Ask a quick question or describe what to build...") },
             maxLines = 2
         )
         Spacer(Modifier.width(8.dp))
@@ -232,7 +232,7 @@ fun InputRow(viewModel: StudioViewModel, building: Boolean) {
             },
             enabled = !building && text.isNotBlank()
         ) {
-            Text("Build")
+            Text("Send")
         }
     }
 }
