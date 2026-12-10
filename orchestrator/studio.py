@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import time
@@ -24,6 +25,7 @@ class StudioOrchestrator:
         if tool_registry is None:
             self._setup_tools()
         self.code_backend = code_backend
+        self._active_workdir: Optional[str] = None
 
     def _load_config(self, config_path: Optional[Path]) -> Dict[str, Any]:
         if config_path and Path(config_path).exists():
@@ -33,7 +35,6 @@ class StudioOrchestrator:
     def _setup_tools(self) -> None:
         from detection import detect_objects
         from svg_gen import generate_svg
-        from memory import store_memory
 
         def register(name: str, description: str, function, properties: Dict[str, Any], required: List[str], output_contract: Optional[Dict[str, Any]] = None, adapter: str = "production", fake_allowed: bool = False) -> None:
             self.tool_registry.register(Tool(
@@ -46,22 +47,41 @@ class StudioOrchestrator:
                 fake_allowed=fake_allowed,
             ))
 
+        async def log_project(content: str, metadata: Optional[Dict[str, Any]] = None, **kwargs) -> Dict[str, Any]:
+            workdir = Path(self._active_workdir) if self._active_workdir else Path("output")
+            workdir.mkdir(parents=True, exist_ok=True)
+            path = workdir / "project.jsonl"
+            entry_id = uuid.uuid4().hex[:8]
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({
+                    "entry_id": entry_id,
+                    "content": content,
+                    "metadata": metadata or {},
+                    "timestamp": time.time(),
+                }, ensure_ascii=False) + "\n")
+            return {"success": True, "entry_id": entry_id, "path": str(path)}
+
+        register("log_project", "Append a project log entry to the workspace", log_project,
+                {"content": {"type": "string"}, "metadata": {"type": "object"}},
+                ["content"],
+                {"kind": "json", "validate": "entry_id"})
+
         register("detect_objects", "Detect objects in an image", detect_objects,
                 {"image_path": {"type": "string"}, "confidence": {"type": "number", "default": 0.3}, "max_detections": {"type": "integer", "default": 10}},
                 ["image_path"],
                 {"kind": "json", "validate": "detections list and count"})
         register("generate_svg", "Generate SVG from a description or detected objects", generate_svg,
-                {"prompt": {"type": "string"}, "style": {"type": "string", "enum": ["auto", "metal", "unlimited"], "default": "auto"}, "width": {"type": "integer", "default": 512}, "height": {"type": "integer", "default": 512}},
+                {"prompt": {"type": "string"}, "style": {"type": "string", "enum": ["auto", "metal", "unlimited"], "default": "auto"}, "width": {"type": "integer", "default": 512}, "height": {"type": "integer", "default": 512},
+                 "detections": {"type": "array", "items": {"type": "object"}},
+                 "source_width": {"type": "number", "default": 512},
+                 "source_height": {"type": "number", "default": 512}},
                 ["prompt"],
                 {"kind": "svg", "validate": "non-empty svg"})
         register("convert_2d_to_3d_code", "Build a code-based 3D mesh from detections", convert_2d_to_3d_code,
                 {"input_path": {"type": "string"}, "detections": {"type": "array", "items": {"type": "object"}}, "output_format": {"type": "string", "enum": ["stl", "glb"], "default": "stl"}, "backend": {"type": "string", "enum": ["auto", "openscad", "trimesh"], "default": "auto"}, "width": {"type": "integer", "default": 512}, "height": {"type": "integer", "default": 512}, "output_dir": {"type": "string"}},
                 ["input_path", "detections"],
                 {"kind": "mesh", "validate": "non-empty mesh file"})
-        register("store_memory", "Store a pipeline summary in local vector memory", store_memory,
-                {"content": {"type": "string"}, "metadata": {"type": "object"}},
-                ["content"],
-                {"kind": "json", "validate": "entry_id"})
+
 
     @staticmethod
     def _image_size(image_path: str) -> tuple[int, int]:
@@ -97,20 +117,90 @@ class StudioOrchestrator:
             return output
         except Exception as exc:
             raise RuntimeError(f"SVG to PNG conversion failed: {exc}") from exc
+    @staticmethod
+    def _render_preview(
+        task_id: str,
+        prompt: Optional[str],
+        detections: List[Dict[str, Any]],
+        artifacts: Dict[str, Any],
+        steps: List[Dict[str, Any]],
+        errors: List[str],
+        warnings: List[str],
+    ) -> str:
+        def esc(value: Any) -> str:
+            return html.escape(str(value), quote=True)
+
+        svg_name = Path(artifacts["svg_path"]).name
+        model_name = Path(artifacts["model_3d"]).name if artifacts.get("model_3d") else ""
+        log_name = Path(artifacts["project_log"]).name if artifacts.get("project_log") else ""
+        step_rows = "\n".join(
+            f"<tr><td>{esc(step.get('name'))}</td><td>{esc(step.get('status'))}</td>"
+            f"<td>{float(step.get('duration_s', 0)):.3f}s</td></tr>"
+            for step in steps
+        )
+        artifact_rows = "\n".join(
+            f"<li><code>{esc(key)}</code>: {esc(value)}</li>"
+            for key, value in artifacts.items()
+            if isinstance(value, (str, int, float))
+            and key not in ("workspace", "source_image", "working_image")
+        )
+        notices = ""
+        if errors:
+            notices += "<h2>Errors</h2><ul>" + "".join(f"<li>{esc(error)}</li>" for error in errors) + "</ul>"
+        if warnings:
+            notices += "<h2>Warnings</h2><ul>" + "".join(f"<li>{esc(warning)}</li>" for warning in warnings) + "</ul>"
+        model_link = f'<p><a href="{esc(model_name)}">Open/download 3D model</a></p>' if model_name else ""
+        log_link = f'<p><a href="{esc(log_name)}">Open project log</a></p>' if log_name else ""
+        return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio {esc(task_id)}</title>
+<style>
+body{{font-family:system-ui,Segoe UI,sans-serif;margin:0;background:#f7f4ee;color:#202426}}
+main{{max-width:960px;margin:0 auto;padding:24px}}
+h1{{font-size:1.4rem}}h2{{font-size:1.1rem;margin-top:24px}}
+img{{max-width:100%;height:auto;border:1px solid #cfc7b8;background:#fff}}
+table{{width:100%;border-collapse:collapse;margin:12px 0}}
+td,th{{border:1px solid #cfc7b8;padding:6px 8px;text-align:left;vertical-align:top}}
+code{{word-break:break-all}}.muted{{color:#5d5952}}a{{color:#1f5f8b}}
+</style></head><body><main>
+<h1>Studio {esc(task_id)} — {'SUCCESS' if not errors else 'WITH ERRORS'}</h1>
+<p class="muted">Prompt: {esc(prompt or '(none)')}</p>
+<p>Detections: {len(detections)} · SVG generator: {esc(artifacts.get('svg_generator', 'template'))}{' (template fallback)' if artifacts.get('svg_fallback') else ''}</p>
+{notices}
+<table><thead><tr><th>Step</th><th>Status</th><th>Time</th></tr></thead><tbody>
+{step_rows}
+</tbody></table>
+<h2>SVG</h2>
+<img src="{esc(svg_name)}" alt="Generated SVG">
+<h2>Artifacts</h2>
+<ul>{artifact_rows}</ul>
+{model_link}{log_link}<p><a href="manifest.json">Open manifest</a></p>
+</main></body></html>"""
+
     async def run(self, image_path: str, prompt: Optional[str] = None, enable_3d: bool = True, enable_memory: bool = True, output_format: str = "stl", backend: Optional[str] = None, output_dir: Optional[str] = None) -> Dict[str, Any]:
         task_id = uuid.uuid4().hex[:8]
         workdir = Path(output_dir) if output_dir else Path("output") / task_id
         workdir.mkdir(parents=True, exist_ok=True)
+        self._active_workdir = str(workdir)
         steps: List[Dict[str, Any]] = []
         artifacts: Dict[str, Any] = {"workspace": str(workdir), "source_image": str(image_path)}
         errors: List[str] = []
         warnings: List[str] = []
+        detections: List[Dict[str, Any]] = []
 
         def finish() -> Dict[str, Any]:
             core_failures = any(
                 error.startswith(("detect_objects:", "generate_svg:", "convert_2d_to_3d_code:"))
                 for error in errors
             )
+            if artifacts.get("svg_path"):
+                preview_path = workdir / "preview.html"
+                artifacts["preview_path"] = str(preview_path)
+                preview_path.write_text(
+                    self._render_preview(task_id, prompt, detections, artifacts, steps, errors, warnings),
+                    encoding="utf-8",
+                )
             manifest = {
                 "success": not core_failures,
                 "task_id": task_id,
@@ -161,6 +251,9 @@ class StudioOrchestrator:
                 "style": "auto",
                 "width": 512,
                 "height": 512,
+                "detections": detections,
+                "source_width": width,
+                "source_height": height,
             })
             if not svg_result.success:
                 errors.append(f"generate_svg: {svg_result.error}")
@@ -170,6 +263,8 @@ class StudioOrchestrator:
             svg_path.write_text(svg_content, encoding="utf-8")
             artifacts["svg_path"] = str(svg_path)
             artifacts["svg_bytes"] = len(svg_content)
+            artifacts["svg_generator"] = svg_result.data.get("generator")
+            artifacts["svg_fallback"] = bool(svg_result.data.get("fallback"))
             if enable_3d:
                 three_result = await run_step("convert_2d_to_3d_code", "convert_2d_to_3d_code", {
                     "input_path": str(working_image),
@@ -191,11 +286,11 @@ class StudioOrchestrator:
                     warnings.append("3D failed; the SVG artifact is still available.")
 
             if enable_memory:
-                memory_result = await run_step("store_memory", "store_memory", {
+                log_result = await run_step("log_project", "log_project", {
                     "content": (
                         f"Studio task {task_id}: {prompt or 'image build'}. "
                         f"Source: {image_path}. Detections: {len(detections)}. "
-                        f"SVG: {artifacts.get('svg_path')}. "
+                        f"SVG: {artifacts.get('svg_path')} ({artifacts.get('svg_generator', 'template')})."
                         f"3D: {artifacts.get('model_3d') or 'not generated'}."
                     ),
                     "metadata": {
@@ -205,12 +300,14 @@ class StudioOrchestrator:
                         "detection_count": len(detections),
                         "svg_path": str(svg_path),
                         "model_3d": artifacts.get("model_3d"),
+                        "svg_generator": artifacts.get("svg_generator"),
                     },
                 })
-                if memory_result.success:
-                    artifacts["memory_entry_id"] = memory_result.data.get("entry_id")
+                if log_result.success:
+                    artifacts["log_entry_id"] = log_result.data.get("entry_id")
+                    artifacts["project_log"] = str(workdir / "project.jsonl")
                 else:
-                    warnings.append(f"store_memory: {memory_result.error}")
+                    warnings.append(f"log_project: {log_result.error}")
 
             return finish()
         except Exception as exc:
