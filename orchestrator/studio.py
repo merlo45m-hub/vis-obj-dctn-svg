@@ -6,6 +6,7 @@ import html
 import json
 import logging
 import time
+import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -19,12 +20,13 @@ logger = logging.getLogger(__name__)
 
 
 class StudioOrchestrator:
-    def __init__(self, config_path: Optional[Path] = None, tool_registry: Optional[ToolRegistry] = None, code_backend: str = "auto"):
+    def __init__(self, config_path: Optional[Path] = None, tool_registry: Optional[ToolRegistry] = None, code_backend: str = "auto", local_model_url: str = "http://10.9.0.2:8080/v1/chat/completions"):
         self.config = self._load_config(config_path)
         self.tool_registry = tool_registry or ToolRegistry()
         if tool_registry is None:
             self._setup_tools()
         self.code_backend = code_backend
+        self.local_model_url = local_model_url
         self._active_workdir: Optional[str] = None
 
     def _load_config(self, config_path: Optional[Path]) -> Dict[str, Any]:
@@ -65,6 +67,66 @@ class StudioOrchestrator:
                 {"content": {"type": "string"}, "metadata": {"type": "object"}},
                 ["content"],
                 {"kind": "json", "validate": "entry_id"})
+
+        async def local_model(prompt: str, detections: List[Dict[str, Any]], output_format: str = "glb", **kwargs) -> Dict[str, Any]:
+            system = (
+                "You are a strict studio planner. Return only a JSON object with keys "
+                "route, svg_prompt, output_format, reason. route is detect_3d or describe. "
+                "output_format is stl or glb. Do not use markdown or code fences."
+            )
+            user = (
+                f"User request: {prompt or '(none)'}. "
+                f"Detections: {json.dumps(detections)}. "
+                "Choose detect_3d when the user asks for a 3D model or build artifact; "
+                "otherwise describe. Prefer detect_3d for a build request. "
+                f"Default output format: {output_format}."
+            )
+            payload = {
+                "model": "gemma",
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+                "temperature": 0,
+                "max_tokens": 1024,
+            }
+            request = urllib.request.Request(
+                self.local_model_url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=120) as response:
+                    body = json.load(response)
+                content = body["choices"][0]["message"]["content"]
+                text = content.strip()
+                if text.startswith("```"):
+                    parts = text.split("```")
+                    if len(parts) >= 3:
+                        text = parts[1]
+                start = text.find("{")
+                if start < 0:
+                    raise ValueError("no JSON object in model response")
+                plan, _ = json.JSONDecoder().raw_decode(text[start:])
+                if plan.get("route") not in ("detect_3d", "describe"):
+                    raise ValueError(f"unsupported route: {plan.get('route')!r}")
+                if plan["route"] == "detect_3d":
+                    if plan.get("output_format") not in ("stl", "glb"):
+                        raise ValueError(f"unsupported output_format: {plan.get('output_format')!r}")
+                    plan.setdefault("svg_prompt", self._svg_prompt(prompt, detections))
+                else:
+                    plan.setdefault("svg_prompt", prompt or "")
+                return {"success": True, "plan": plan, "raw": content}
+            except Exception as exc:
+                return {"success": False, "error": f"local_model: {exc}"}
+
+        register("local_model", "Plan a studio route using the local phone model", local_model,
+                {"prompt": {"type": "string"},
+                 "detections": {"type": "array", "items": {"type": "object"}},
+                 "output_format": {"type": "string", "enum": ["stl", "glb"], "default": "glb"}},
+                ["prompt"],
+                {"kind": "json", "validate": "plan"})
 
         register("detect_objects", "Detect objects in an image", detect_objects,
                 {"image_path": {"type": "string"}, "confidence": {"type": "number", "default": 0.3}, "max_detections": {"type": "integer", "default": 10}},
@@ -166,7 +228,7 @@ code{{word-break:break-all}}.muted{{color:#5d5952}}a{{color:#1f5f8b}}
 </style></head><body><main>
 <h1>Studio {esc(task_id)} — {'SUCCESS' if not errors else 'WITH ERRORS'}</h1>
 <p class="muted">Prompt: {esc(prompt or '(none)')}</p>
-<p>Detections: {len(detections)} · SVG generator: {esc(artifacts.get('svg_generator', 'template'))}{' (template fallback)' if artifacts.get('svg_fallback') else ''}</p>
+<p>Detections: {len(detections)} · SVG generator: {esc(artifacts.get('svg_generator', 'template'))}{' (template fallback)' if artifacts.get('svg_fallback') else ''} · Model route: {esc(artifacts.get('model_route', 'deterministic'))}</p>
 {notices}
 <table><thead><tr><th>Step</th><th>Status</th><th>Time</th></tr></thead><tbody>
 {step_rows}
@@ -178,7 +240,7 @@ code{{word-break:break-all}}.muted{{color:#5d5952}}a{{color:#1f5f8b}}
 {model_link}{log_link}<p><a href="manifest.json">Open manifest</a></p>
 </main></body></html>"""
 
-    async def run(self, image_path: str, prompt: Optional[str] = None, enable_3d: bool = True, enable_memory: bool = True, output_format: str = "stl", backend: Optional[str] = None, output_dir: Optional[str] = None) -> Dict[str, Any]:
+    async def run(self, image_path: str, prompt: Optional[str] = None, enable_3d: bool = True, enable_memory: bool = True, output_format: str = "stl", backend: Optional[str] = None, output_dir: Optional[str] = None, use_local_model: bool = False) -> Dict[str, Any]:
         task_id = uuid.uuid4().hex[:8]
         workdir = Path(output_dir) if output_dir else Path("output") / task_id
         workdir.mkdir(parents=True, exist_ok=True)
@@ -191,7 +253,7 @@ code{{word-break:break-all}}.muted{{color:#5d5952}}a{{color:#1f5f8b}}
 
         def finish() -> Dict[str, Any]:
             core_failures = any(
-                error.startswith(("detect_objects:", "generate_svg:", "convert_2d_to_3d_code:"))
+                error.startswith(("local_model:", "detect_objects:", "generate_svg:", "convert_2d_to_3d_code:"))
                 for error in errors
             )
             if artifacts.get("svg_path"):
@@ -246,8 +308,27 @@ code{{word-break:break-all}}.muted{{color:#5d5952}}a{{color:#1f5f8b}}
             detections = detect_result.data.get("detections", [])
             artifacts["detection_count"] = len(detections)
 
+            svg_prompt = self._svg_prompt(prompt, detections)
+            if use_local_model:
+                model_result = await run_step("local_model", "local_model", {
+                    "prompt": prompt or "",
+                    "detections": detections,
+                    "output_format": output_format,
+                })
+                if not model_result.success:
+                    errors.append(f"local_model: {model_result.error}")
+                    return finish()
+                plan = model_result.data.get("plan") or {}
+                artifacts["model_plan"] = plan
+                artifacts["model_route"] = plan.get("route")
+                if plan.get("route") != "detect_3d":
+                    errors.append("local_model: route describe is not supported by this slice")
+                    return finish()
+                svg_prompt = plan.get("svg_prompt") or svg_prompt
+                output_format = plan.get("output_format") or output_format
+
             svg_result = await run_step("generate_svg", "generate_svg", {
-                "prompt": self._svg_prompt(prompt, detections),
+                "prompt": svg_prompt,
                 "style": "auto",
                 "width": 512,
                 "height": 512,
@@ -301,6 +382,8 @@ code{{word-break:break-all}}.muted{{color:#5d5952}}a{{color:#1f5f8b}}
                         "svg_path": str(svg_path),
                         "model_3d": artifacts.get("model_3d"),
                         "svg_generator": artifacts.get("svg_generator"),
+                        "model_route": artifacts.get("model_route"),
+                        "model_plan": artifacts.get("model_plan"),
                     },
                 })
                 if log_result.success:

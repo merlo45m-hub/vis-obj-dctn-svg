@@ -58,7 +58,7 @@ async def run_pipeline(args):
 async def run_studio(args):
     from orchestrator.studio import StudioOrchestrator
 
-    orchestrator = StudioOrchestrator(code_backend=args.backend)
+    orchestrator = StudioOrchestrator(code_backend=args.backend, local_model_url=args.local_model_url)
     manifest = await orchestrator.run(
         image_path=args.image,
         prompt=args.prompt,
@@ -67,6 +67,7 @@ async def run_studio(args):
         output_format=args.format,
         backend=args.backend,
         output_dir=args.output_dir,
+        use_local_model=args.local_model,
     )
     if args.json:
         print(json.dumps(manifest, indent=2))
@@ -79,6 +80,8 @@ async def run_studio(args):
             print(f"  SVG: {artifacts['svg_path']} ({artifacts.get('svg_bytes')} bytes)")
         if artifacts.get("model_3d"):
             print(f"  3D: {artifacts['model_3d']} ({artifacts.get('model_3d_backend')})")
+        if artifacts.get("model_route"):
+            print(f"  Model route: {artifacts['model_route']}")
         if artifacts.get("preview_path"):
             print(f"  Preview: {artifacts['preview_path']}")
         if artifacts.get("project_log"):
@@ -660,6 +663,8 @@ def main():
     studio_parser.add_argument("--format", choices=["stl", "glb"], default="stl", help="3D output format")
     studio_parser.add_argument("--backend", choices=["auto", "openscad", "trimesh"], default="auto", help="3D code backend")
     studio_parser.add_argument("--output-dir", default="output", help="Workspace/output directory")
+    studio_parser.add_argument("--local-model", action="store_true", help="Use the local phone model to choose the route")
+    studio_parser.add_argument("--local-model-url", default="http://10.9.0.2:8080/v1/chat/completions", help="Local model endpoint")
     studio_parser.add_argument("--json", action="store_true", help="Print the full manifest as JSON")
 
     # Memory

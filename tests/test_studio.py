@@ -32,7 +32,18 @@ async def default_three(input_path, detections, output_format="stl", backend="au
 async def default_log(content, metadata=None, **kwargs):
     return {"success": True, "entry_id": "log_1"}
 
-def make_registry(detect=None, svg=None, three=None, log=None):
+async def default_local_model(prompt, detections, output_format="glb", **kwargs):
+    return {
+        "success": True,
+        "plan": {
+            "route": "detect_3d",
+            "svg_prompt": "model svg prompt",
+            "output_format": "glb",
+            "reason": "test plan",
+        },
+    }
+
+def make_registry(detect=None, svg=None, three=None, log=None, local_model=None):
     registry = ToolRegistry()
 
     def add(name, function, required, properties, output_contract):
@@ -82,6 +93,13 @@ def make_registry(detect=None, svg=None, three=None, log=None):
         ["content"],
         {"content": {"type": "string"}, "metadata": {"type": "object"}},
         {"kind": "json", "validate": "entry_id"},
+    )
+    add(
+        "local_model",
+        local_model or default_local_model,
+        ["prompt"],
+        {"prompt": {"type": "string"}, "detections": {"type": "array"}, "output_format": {"type": "string"}},
+        {"kind": "json", "validate": "plan"},
     )
     return registry
 
@@ -146,6 +164,38 @@ class StudioOrchestratorTest(unittest.TestCase):
         self.assertTrue(manifest["success"])
         self.assertTrue(any("log_project" in warning for warning in manifest["warnings"]))
         self.assertFalse(manifest["artifacts"].get("model_3d"))
+
+    def test_local_model_routes_to_3d(self):
+        async def planner(**kwargs):
+            return {
+                "success": True,
+                "plan": {
+                    "route": "detect_3d",
+                    "svg_prompt": "model svg prompt",
+                    "output_format": "glb",
+                    "reason": "test plan",
+                },
+            }
+
+        orchestrator = StudioOrchestrator(tool_registry=make_registry(local_model=planner))
+        manifest = asyncio.run(orchestrator.run(
+            str(self.input),
+            prompt="test",
+            enable_3d=True,
+            enable_memory=True,
+            output_format="stl",
+            backend="test",
+            output_dir=str(Path(self.tempdir.name) / "out5"),
+            use_local_model=True,
+        ))
+        self.assertTrue(manifest["success"])
+        self.assertEqual(manifest["artifacts"]["model_route"], "detect_3d")
+        self.assertEqual(manifest["artifacts"]["model_plan"]["output_format"], "glb")
+        self.assertEqual(manifest["artifacts"]["model_3d_format"], "glb")
+        self.assertEqual(
+            [step["name"] for step in manifest["steps"]],
+            ["detect_objects", "local_model", "generate_svg", "convert_2d_to_3d_code", "log_project"],
+        )
 
     def test_openscad_code_and_trimesh_export(self):
         from to3d.code_adapter import convert_2d_to_3d_code, generate_openscad_code

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-10 — Local model routing: phone llama-server into the studio
+
+- Added a real `local_model` tool to `StudioOrchestrator`. It posts to the phone-hosted `llama-server` `/v1/chat/completions`, asks for a JSON plan with `route`, `svg_prompt`, `output_format`, and `reason`, and feeds the plan back into the SVG prompt and 3D output format. Invalid plans or unsupported routes fail the step; there is no silent fallback.
+- Added `main.py studio --local-model` and `--local-model-url` (default `http://10.9.0.2:8080/v1/chat/completions`), plus a fake `local_model` routing test. The test suite is now 45 passing.
+- Real phone/VPS proof: `llama-server` built on the phone with KleidiAI/SME and the Google QAT Q4_0 model, started on port 8080; `main.py studio test.jpg --prompt "make a 3D model of the bottle and person" --format glb --backend trimesh --output-dir output/real-local-model --local-model --json` returned `route: detect_3d`, 3 detections, a 2,837-byte template SVG, a 4,668-byte GLB, `preview.html`, and a one-line `project.jsonl`, with no errors/warnings. The model-planning step took 27.0s; the full run took 28.2s.
+- Docs: README, `docs/studio-contract.md`, and this changelog updated. The SVG remains the deterministic template because the neural SVG model is not installed; the local model is routing/planning, not SVG generation.
+- Limits: the phone server must be running; the plan takes about 27s; the `describe` route is rejected in this slice; no fine-tune or phone UI yet.
+
 ## 2026-12-10 — Real studio loop: deterministic SVG fallback, preview, project log, CI
 
 - Added `svg_gen/template.py`: a valid SVG built from the prompt and detected boxes, with a recorded `generator: template`, `fallback: true`, and `object_count`. It is deterministic, not a neural SVG generator.
