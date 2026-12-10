@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -58,7 +59,13 @@ async def run_pipeline(args):
 async def run_studio(args):
     from orchestrator.studio import StudioOrchestrator
 
-    orchestrator = StudioOrchestrator(code_backend=args.backend, local_model_url=args.local_model_url)
+    orchestrator = StudioOrchestrator(
+        code_backend=args.backend,
+        local_model_url=args.local_model_url,
+        planner_provider=args.provider or ("local" if args.local_model else None),
+        cloud_model_url=args.cloud_model_url,
+        cloud_model_key=os.environ.get("CLOUD_MODEL_API_KEY"),
+    )
     manifest = await orchestrator.run(
         image_path=args.image,
         prompt=args.prompt,
@@ -68,6 +75,10 @@ async def run_studio(args):
         backend=args.backend,
         output_dir=args.output_dir,
         use_local_model=args.local_model,
+        provider=args.provider or ("local" if args.local_model else None),
+        session_id=args.session_id,
+        resume=args.resume,
+        fallback_local=not args.no_fallback_local,
     )
     if args.json:
         print(json.dumps(manifest, indent=2))
@@ -665,6 +676,11 @@ def main():
     studio_parser.add_argument("--output-dir", default="output", help="Workspace/output directory")
     studio_parser.add_argument("--local-model", action="store_true", help="Use the local phone model to choose the route")
     studio_parser.add_argument("--local-model-url", default="http://10.9.0.2:8080/v1/chat/completions", help="Local model endpoint")
+    studio_parser.add_argument("--provider", choices=["local", "cloud", "none"], default=None, help="Planner provider; cloud can fall back to local")
+    studio_parser.add_argument("--cloud-model-url", default=None, help="OpenAI-compatible chat completions endpoint for the cloud planner")
+    studio_parser.add_argument("--session-id", default=None, help="Session id for resume/continue")
+    studio_parser.add_argument("--resume", action="store_true", help="Resume an existing session")
+    studio_parser.add_argument("--no-fallback-local", action="store_true", help="Do not fall back from cloud to local planner")
     studio_parser.add_argument("--json", action="store_true", help="Print the full manifest as JSON")
 
     # Memory

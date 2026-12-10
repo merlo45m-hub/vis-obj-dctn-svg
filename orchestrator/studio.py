@@ -20,13 +20,16 @@ logger = logging.getLogger(__name__)
 
 
 class StudioOrchestrator:
-    def __init__(self, config_path: Optional[Path] = None, tool_registry: Optional[ToolRegistry] = None, code_backend: str = "auto", local_model_url: str = "http://10.9.0.2:8080/v1/chat/completions"):
+    def __init__(self, config_path: Optional[Path] = None, tool_registry: Optional[ToolRegistry] = None, code_backend: str = "auto", local_model_url: str = "http://10.9.0.2:8080/v1/chat/completions", planner_provider: Optional[str] = None, cloud_model_url: Optional[str] = None, cloud_model_key: Optional[str] = None):
         self.config = self._load_config(config_path)
         self.tool_registry = tool_registry or ToolRegistry()
         if tool_registry is None:
             self._setup_tools()
         self.code_backend = code_backend
         self.local_model_url = local_model_url
+        self.planner_provider = planner_provider
+        self.cloud_model_url = cloud_model_url
+        self.cloud_model_key = cloud_model_key
         self._active_workdir: Optional[str] = None
 
     def _load_config(self, config_path: Optional[Path]) -> Dict[str, Any]:
@@ -34,6 +37,63 @@ class StudioOrchestrator:
             with open(config_path, encoding="utf-8") as handle:
                 return yaml.safe_load(handle) or {}
         return {}
+
+    async def _plan_request(self, url: str, key: Optional[str], label: str, prompt: Optional[str], detections: List[Dict[str, Any]], output_format: str) -> Dict[str, Any]:
+        system = (
+            "You are a strict studio planner. Return only a JSON object with keys "
+            "route, svg_prompt, output_format, reason. route is detect_3d or describe. "
+            "output_format is stl or glb. Do not use markdown or code fences."
+        )
+        user = (
+            f"User request: {prompt or '(none)'}. "
+            f"Detections: {json.dumps(detections)}. "
+            "Choose detect_3d when the user asks for a 3D model or build artifact; "
+            "otherwise describe. Prefer detect_3d for a build request. "
+            f"Default output format: {output_format}."
+        )
+        payload = {
+            "model": "planner",
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "temperature": 0,
+            "max_tokens": 1024,
+        }
+        headers = {"Content-Type": "application/json"}
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                body = json.load(response)
+            content = body["choices"][0]["message"]["content"]
+            text = content.strip()
+            if text.startswith("```"):
+                parts = text.split("```")
+                if len(parts) >= 3:
+                    text = parts[1]
+            start = text.find("{")
+            if start < 0:
+                raise ValueError("no JSON object in model response")
+            plan, _ = json.JSONDecoder().raw_decode(text[start:])
+            if plan.get("route") not in ("detect_3d", "describe"):
+                raise ValueError(f"unsupported route: {plan.get('route')!r}")
+            if plan["route"] == "detect_3d":
+                if plan.get("output_format") not in ("stl", "glb"):
+                    raise ValueError(f"unsupported output_format: {plan.get('output_format')!r}")
+                plan.setdefault("svg_prompt", self._svg_prompt(prompt, detections))
+            else:
+                plan.setdefault("svg_prompt", prompt or "")
+            return {"success": True, "plan": plan, "raw": content}
+        except Exception as exc:
+            return {"success": False, "error": f"{label}: {exc}"}
+
     def _setup_tools(self) -> None:
         from detection import detect_objects
         from svg_gen import generate_svg
@@ -69,59 +129,21 @@ class StudioOrchestrator:
                 {"kind": "json", "validate": "entry_id"})
 
         async def local_model(prompt: str, detections: List[Dict[str, Any]], output_format: str = "glb", **kwargs) -> Dict[str, Any]:
-            system = (
-                "You are a strict studio planner. Return only a JSON object with keys "
-                "route, svg_prompt, output_format, reason. route is detect_3d or describe. "
-                "output_format is stl or glb. Do not use markdown or code fences."
-            )
-            user = (
-                f"User request: {prompt or '(none)'}. "
-                f"Detections: {json.dumps(detections)}. "
-                "Choose detect_3d when the user asks for a 3D model or build artifact; "
-                "otherwise describe. Prefer detect_3d for a build request. "
-                f"Default output format: {output_format}."
-            )
-            payload = {
-                "model": "gemma",
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": user},
-                ],
-                "temperature": 0,
-                "max_tokens": 1024,
-            }
-            request = urllib.request.Request(
-                self.local_model_url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(request, timeout=120) as response:
-                    body = json.load(response)
-                content = body["choices"][0]["message"]["content"]
-                text = content.strip()
-                if text.startswith("```"):
-                    parts = text.split("```")
-                    if len(parts) >= 3:
-                        text = parts[1]
-                start = text.find("{")
-                if start < 0:
-                    raise ValueError("no JSON object in model response")
-                plan, _ = json.JSONDecoder().raw_decode(text[start:])
-                if plan.get("route") not in ("detect_3d", "describe"):
-                    raise ValueError(f"unsupported route: {plan.get('route')!r}")
-                if plan["route"] == "detect_3d":
-                    if plan.get("output_format") not in ("stl", "glb"):
-                        raise ValueError(f"unsupported output_format: {plan.get('output_format')!r}")
-                    plan.setdefault("svg_prompt", self._svg_prompt(prompt, detections))
-                else:
-                    plan.setdefault("svg_prompt", prompt or "")
-                return {"success": True, "plan": plan, "raw": content}
-            except Exception as exc:
-                return {"success": False, "error": f"local_model: {exc}"}
+            return await self._plan_request(self.local_model_url, None, "local_model", prompt, detections, output_format)
+
+        async def cloud_model(prompt: str, detections: List[Dict[str, Any]], output_format: str = "glb", **kwargs) -> Dict[str, Any]:
+            if not self.cloud_model_url:
+                return {"success": False, "error": "cloud_model: no cloud model URL configured"}
+            return await self._plan_request(self.cloud_model_url, self.cloud_model_key, "cloud_model", prompt, detections, output_format)
 
         register("local_model", "Plan a studio route using the local phone model", local_model,
+                {"prompt": {"type": "string"},
+                 "detections": {"type": "array", "items": {"type": "object"}},
+                 "output_format": {"type": "string", "enum": ["stl", "glb"], "default": "glb"}},
+                ["prompt"],
+                {"kind": "json", "validate": "plan"})
+
+        register("cloud_model", "Plan a studio route using a configured cloud model", cloud_model,
                 {"prompt": {"type": "string"},
                  "detections": {"type": "array", "items": {"type": "object"}},
                  "output_format": {"type": "string", "enum": ["stl", "glb"], "default": "glb"}},
@@ -228,7 +250,7 @@ code{{word-break:break-all}}.muted{{color:#5d5952}}a{{color:#1f5f8b}}
 </style></head><body><main>
 <h1>Studio {esc(task_id)} — {'SUCCESS' if not errors else 'WITH ERRORS'}</h1>
 <p class="muted">Prompt: {esc(prompt or '(none)')}</p>
-<p>Detections: {len(detections)} · SVG generator: {esc(artifacts.get('svg_generator', 'template'))}{' (template fallback)' if artifacts.get('svg_fallback') else ''} · Model route: {esc(artifacts.get('model_route', 'deterministic'))}</p>
+<p>Detections: {len(detections)} · SVG generator: {esc(artifacts.get('svg_generator', 'template'))}{' (template fallback)' if artifacts.get('svg_fallback') else ''} · Model route: {esc(artifacts.get('model_route', 'deterministic'))} · Provider: {esc(artifacts.get('model_provider', 'deterministic'))}{' · Failover: ' + esc(artifacts['failover']['to']) if artifacts.get('failover') else ''}</p>
 {notices}
 <table><thead><tr><th>Step</th><th>Status</th><th>Time</th></tr></thead><tbody>
 {step_rows}
@@ -240,20 +262,74 @@ code{{word-break:break-all}}.muted{{color:#5d5952}}a{{color:#1f5f8b}}
 {model_link}{log_link}<p><a href="manifest.json">Open manifest</a></p>
 </main></body></html>"""
 
-    async def run(self, image_path: str, prompt: Optional[str] = None, enable_3d: bool = True, enable_memory: bool = True, output_format: str = "stl", backend: Optional[str] = None, output_dir: Optional[str] = None, use_local_model: bool = False) -> Dict[str, Any]:
-        task_id = uuid.uuid4().hex[:8]
-        workdir = Path(output_dir) if output_dir else Path("output") / task_id
+    async def run(self, image_path: str, prompt: Optional[str] = None, enable_3d: bool = True, enable_memory: bool = True, output_format: str = "stl", backend: Optional[str] = None, output_dir: Optional[str] = None, use_local_model: bool = False, provider: Optional[str] = None, session_id: Optional[str] = None, resume: bool = False, fallback_local: bool = True) -> Dict[str, Any]:
+        base = Path(output_dir) if output_dir else Path("output")
+        if session_id:
+            workdir = base / session_id
+            if resume and (workdir / "session.json").exists():
+                session = json.loads((workdir / "session.json").read_text(encoding="utf-8"))
+                task_id = session.get("task_id", session_id)
+                steps = session.get("steps", [])
+                artifacts = session.get("artifacts", {})
+                detections = session.get("detections", [])
+                plan = session.get("model_plan")
+                svg_prompt = session.get("svg_prompt")
+                output_format = session.get("output_format") or output_format
+                completed = set(session.get("completed_steps", []))
+                session_provider = session.get("provider")
+                session_use_local = bool(session.get("use_local_model", False))
+                if session.get("status") == "success":
+                    return {
+                        "success": True,
+                        "task_id": task_id,
+                        "session_id": session_id,
+                        "resumed": True,
+                        "steps": steps,
+                        "artifacts": artifacts,
+                        "errors": session.get("errors", []),
+                        "warnings": session.get("warnings", []),
+                    }
+            else:
+                task_id = session_id
+                steps = []
+                artifacts = {"workspace": str(workdir), "source_image": str(image_path)}
+                detections = []
+                plan = None
+                svg_prompt = None
+                completed = set()
+                session_provider = None
+                session_use_local = False
+        else:
+            task_id = uuid.uuid4().hex[:8]
+            workdir = Path(output_dir) if output_dir else base / task_id
+            steps = []
+            artifacts = {"workspace": str(workdir), "source_image": str(image_path)}
+            detections = []
+            plan = None
+            svg_prompt = None
+            completed = set()
+            session_provider = None
+            session_use_local = False
         workdir.mkdir(parents=True, exist_ok=True)
         self._active_workdir = str(workdir)
-        steps: List[Dict[str, Any]] = []
-        artifacts: Dict[str, Any] = {"workspace": str(workdir), "source_image": str(image_path)}
         errors: List[str] = []
         warnings: List[str] = []
-        detections: List[Dict[str, Any]] = []
+        if provider is None and self.planner_provider in ("local", "cloud"):
+            provider = self.planner_provider
+        if provider in (None, "none"):
+            provider = "local" if use_local_model else ("cloud" if session_provider == "cloud" else "none")
+        if provider == "local":
+            use_local_model = True
+        if provider == "cloud":
+            use_local_model = False
+        effective_provider = provider if provider in ("local", "cloud") else ("local" if use_local_model else "none")
+        if resume and session_provider and provider in (None, "none") and not use_local_model:
+            effective_provider = session_provider
+        session_label = session_id or task_id
 
         def finish() -> Dict[str, Any]:
             core_failures = any(
-                error.startswith(("local_model:", "detect_objects:", "generate_svg:", "convert_2d_to_3d_code:"))
+                error.startswith(("local_model:", "cloud_model:", "planner:", "detect_objects:", "generate_svg:", "convert_2d_to_3d_code:"))
                 for error in errors
             )
             if artifacts.get("svg_path"):
@@ -266,6 +342,8 @@ code{{word-break:break-all}}.muted{{color:#5d5952}}a{{color:#1f5f8b}}
             manifest = {
                 "success": not core_failures,
                 "task_id": task_id,
+                "session_id": session_label,
+                "resumed": resume,
                 "steps": steps,
                 "artifacts": artifacts,
                 "errors": errors,
@@ -277,6 +355,31 @@ code{{word-break:break-all}}.muted{{color:#5d5952}}a{{color:#1f5f8b}}
                 artifacts["manifest_path"] = str(manifest_path)
             except Exception as exc:
                 warnings.append(f"manifest write failed: {exc}")
+            session_path = workdir / "session.json"
+            artifacts["session_path"] = str(session_path)
+            session = {
+                "task_id": task_id,
+                "session_id": session_label,
+                "prompt": prompt,
+                "image_path": str(image_path),
+                "provider": effective_provider,
+                "use_local_model": use_local_model,
+                "detections": detections,
+                "model_plan": plan,
+                "svg_prompt": svg_prompt,
+                "output_format": output_format,
+                "completed_steps": [step.get("name") for step in steps if step.get("status") == "succeeded"],
+                "steps": steps,
+                "artifacts": artifacts,
+                "errors": errors,
+                "warnings": warnings,
+                "status": "success" if not core_failures else "failed",
+                "updated_at": time.time(),
+            }
+            try:
+                session_path.write_text(json.dumps(session, indent=2, default=str), encoding="utf-8")
+            except Exception as exc:
+                warnings.append(f"session write failed: {exc}")
             return manifest
 
         async def run_step(name: str, tool: str, arguments: Dict[str, Any]) -> ToolResult:
@@ -297,56 +400,114 @@ code{{word-break:break-all}}.muted{{color:#5d5952}}a{{color:#1f5f8b}}
             confidence = float(self.config.get("pipeline", {}).get("default_confidence", 0.3))
             max_detections = int(self.config.get("pipeline", {}).get("max_detections", 10))
 
-            detect_result = await run_step("detect_objects", "detect_objects", {
-                "image_path": str(working_image),
-                "confidence": confidence,
-                "max_detections": max_detections,
-            })
-            if not detect_result.success:
-                errors.append(f"detect_objects: {detect_result.error}")
-                return finish()
-            detections = detect_result.data.get("detections", [])
-            artifacts["detection_count"] = len(detections)
-
-            svg_prompt = self._svg_prompt(prompt, detections)
-            if use_local_model:
-                model_result = await run_step("local_model", "local_model", {
-                    "prompt": prompt or "",
-                    "detections": detections,
-                    "output_format": output_format,
+            if "detect_objects" not in completed:
+                detect_result = await run_step("detect_objects", "detect_objects", {
+                    "image_path": str(working_image),
+                    "confidence": confidence,
+                    "max_detections": max_detections,
                 })
-                if not model_result.success:
-                    errors.append(f"local_model: {model_result.error}")
+                if not detect_result.success:
+                    errors.append(f"detect_objects: {detect_result.error}")
                     return finish()
-                plan = model_result.data.get("plan") or {}
+                detections = detect_result.data.get("detections", [])
+                artifacts["detection_count"] = len(detections)
+                completed.add("detect_objects")
+
+            svg_prompt = svg_prompt or self._svg_prompt(prompt, detections)
+            plan_step = None
+            if effective_provider == "local":
+                plan_step = "local_model"
+            elif effective_provider == "cloud":
+                plan_step = "cloud_model"
+            if plan_step and plan_step not in completed:
+                if effective_provider == "cloud":
+                    cloud_result = await run_step("cloud_model", "cloud_model", {
+                        "prompt": prompt or "",
+                        "detections": detections,
+                        "output_format": output_format,
+                    })
+                    if cloud_result.success:
+                        plan = cloud_result.data.get("plan") or {}
+                        artifacts["model_provider"] = "cloud"
+                        completed.add("cloud_model")
+                    else:
+                        if not fallback_local:
+                            errors.append(f"cloud_model: {cloud_result.error}")
+                            return finish()
+                        warnings.append(f"cloud_model failed: {cloud_result.error}; falling back to local_model")
+                        local_result = await run_step("local_model", "local_model", {
+                            "prompt": prompt or "",
+                            "detections": detections,
+                            "output_format": output_format,
+                        })
+                        if not local_result.success:
+                            errors.append(f"cloud_model: {cloud_result.error}")
+                            errors.append(f"local_model: {local_result.error}")
+                            return finish()
+                        plan = local_result.data.get("plan") or {}
+                        artifacts["model_provider"] = "local"
+                        artifacts["failover"] = {"from": "cloud", "to": "local", "reason": cloud_result.error}
+                        effective_provider = "local"
+                        completed.add("local_model")
+                else:
+                    local_result = await run_step("local_model", "local_model", {
+                        "prompt": prompt or "",
+                        "detections": detections,
+                        "output_format": output_format,
+                    })
+                    if not local_result.success:
+                        errors.append(f"local_model: {local_result.error}")
+                        return finish()
+                    plan = local_result.data.get("plan") or {}
+                    artifacts["model_provider"] = "local"
+                    completed.add("local_model")
+                if not plan:
+                    errors.append("planner: empty plan")
+                    return finish()
                 artifacts["model_plan"] = plan
                 artifacts["model_route"] = plan.get("route")
                 if plan.get("route") != "detect_3d":
-                    errors.append("local_model: route describe is not supported by this slice")
+                    errors.append(f"planner: route {plan.get('route')!r} is not supported by this slice")
+                    return finish()
+                svg_prompt = plan.get("svg_prompt") or svg_prompt
+                output_format = plan.get("output_format") or output_format
+            elif plan_step and plan_step in completed:
+                if not plan:
+                    errors.append(f"planner: completed {plan_step} has no saved plan")
+                    return finish()
+                artifacts["model_plan"] = plan
+                artifacts["model_route"] = plan.get("route")
+                if plan.get("route") != "detect_3d":
+                    errors.append(f"planner: route {plan.get('route')!r} is not supported by this slice")
                     return finish()
                 svg_prompt = plan.get("svg_prompt") or svg_prompt
                 output_format = plan.get("output_format") or output_format
 
-            svg_result = await run_step("generate_svg", "generate_svg", {
-                "prompt": svg_prompt,
-                "style": "auto",
-                "width": 512,
-                "height": 512,
-                "detections": detections,
-                "source_width": width,
-                "source_height": height,
-            })
-            if not svg_result.success:
-                errors.append(f"generate_svg: {svg_result.error}")
+            if "generate_svg" not in completed:
+                svg_result = await run_step("generate_svg", "generate_svg", {
+                    "prompt": svg_prompt,
+                    "style": "auto",
+                    "width": 512,
+                    "height": 512,
+                    "detections": detections,
+                    "source_width": width,
+                    "source_height": height,
+                })
+                if not svg_result.success:
+                    errors.append(f"generate_svg: {svg_result.error}")
+                    return finish()
+                svg_content = svg_result.data.get("svg", "")
+                svg_path = workdir / f"{task_id}.svg"
+                svg_path.write_text(svg_content, encoding="utf-8")
+                artifacts["svg_path"] = str(svg_path)
+                artifacts["svg_bytes"] = len(svg_content)
+                artifacts["svg_generator"] = svg_result.data.get("generator")
+                artifacts["svg_fallback"] = bool(svg_result.data.get("fallback"))
+                completed.add("generate_svg")
+            elif not artifacts.get("svg_path"):
+                errors.append("generate_svg: completed step has no saved SVG")
                 return finish()
-            svg_content = svg_result.data.get("svg", "")
-            svg_path = workdir / f"{task_id}.svg"
-            svg_path.write_text(svg_content, encoding="utf-8")
-            artifacts["svg_path"] = str(svg_path)
-            artifacts["svg_bytes"] = len(svg_content)
-            artifacts["svg_generator"] = svg_result.data.get("generator")
-            artifacts["svg_fallback"] = bool(svg_result.data.get("fallback"))
-            if enable_3d:
+            if enable_3d and "convert_2d_to_3d_code" not in completed:
                 three_result = await run_step("convert_2d_to_3d_code", "convert_2d_to_3d_code", {
                     "input_path": str(working_image),
                     "detections": detections,
@@ -362,11 +523,15 @@ code{{word-break:break-all}}.muted{{color:#5d5952}}a{{color:#1f5f8b}}
                     artifacts["model_3d_backend"] = three_result.data.get("backend")
                     artifacts["model_3d_source"] = three_result.data.get("source")
                     artifacts["model_3d_scad"] = three_result.data.get("scad_path")
+                    completed.add("convert_2d_to_3d_code")
                 else:
                     errors.append(f"convert_2d_to_3d_code: {three_result.error}")
                     warnings.append("3D failed; the SVG artifact is still available.")
+            elif enable_3d and "convert_2d_to_3d_code" in completed:
+                if not artifacts.get("model_3d"):
+                    warnings.append("convert_2d_to_3d_code: completed step has no saved 3D artifact")
 
-            if enable_memory:
+            if enable_memory and "log_project" not in completed:
                 log_result = await run_step("log_project", "log_project", {
                     "content": (
                         f"Studio task {task_id}: {prompt or 'image build'}. "
@@ -389,6 +554,7 @@ code{{word-break:break-all}}.muted{{color:#5d5952}}a{{color:#1f5f8b}}
                 if log_result.success:
                     artifacts["log_entry_id"] = log_result.data.get("entry_id")
                     artifacts["project_log"] = str(workdir / "project.jsonl")
+                    completed.add("log_project")
                 else:
                     warnings.append(f"log_project: {log_result.error}")
 
