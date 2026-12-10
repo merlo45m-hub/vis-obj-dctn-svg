@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-09 — 7-day radar cap and SVG search
+
+- Added a default 7-day `createdAt` cap to every discover query (`DEFAULT_MAX_AGE_DAYS=7`, overridable per query). Older candidates are excluded with `older_than_cap`, age, and created date. An empty-state test found 3 recent new candidates, 31 excluded, and 13 older than 7 days.
+- Ran a 7-day SVG search. It found mostly 3.3B/6.7GB models, adapters, or image-to-image conversions, with no clean small generation replacement; `ultimate-svg` remains no_source.
+
 ## 2026-12-09 — Fresh alternatives for the three blocked entries
 
 - Replaced `VA3C/TripoSR`, `NVIDIA/Nemotron-3.5-Rerank`, and `ayeeyokoris/MOSS-TTS-Nano-100M-SO-EN-HD` with `fastforks/triposr-fp16` (released 2026-12-08, ~0.84GB), `JLCorchero/bge-reranker-v2-m3-onnx-int8` (2026-12-07, ~1.36GB), and `hereandnowai/hn-voice-indian-english` (2026-12-04, ~0.14GB).

@@ -21,7 +21,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +32,7 @@ DEFAULT_REPORT = ROOT / "reports" / "model_watch_latest.json"
 USER_AGENT = "vis-obj-dctn-svg/model-watch/0.1"
 TIMEOUT = 20
 MAX_FILES = 80
+DEFAULT_MAX_AGE_DAYS = 7
 
 
 def _now() -> str:
@@ -291,6 +292,15 @@ def _model_size(base: dict) -> tuple[float | None, float | None, str]:
     return params_b, size_gb, basis
 
 
+def _parse_iso(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
 def _check_discover(query: dict, state: dict, token: str | None) -> dict:
     category = query.get("category")
     search = query.get("query", "")
@@ -299,6 +309,12 @@ def _check_discover(query: dict, state: dict, token: str | None) -> dict:
     direction = query.get("direction", "-1")
     max_params_b = query.get("max_params_b")
     max_storage_gb = query.get("max_storage_gb")
+    max_age_days = query.get("max_age_days", DEFAULT_MAX_AGE_DAYS)
+    cutoff = (
+        datetime.now(timezone.utc) - timedelta(days=max_age_days)
+        if max_age_days is not None
+        else None
+    )
     url = "https://huggingface.co/api/models?" + urllib.parse.urlencode(
         {"search": search, "limit": limit, "sort": sort, "direction": direction}
     )
@@ -330,6 +346,21 @@ def _check_discover(query: dict, state: dict, token: str | None) -> dict:
             excluded.append({
                 "id": model_id,
                 "reason": "size_above_cap",
+                "params_b": params_b,
+                "size_gb": size_gb,
+                "size_basis": size_basis,
+            })
+            continue
+        created_at = base.get("createdAt") or item.get("createdAt")
+        created_dt = _parse_iso(created_at)
+        if cutoff is not None and created_dt is not None and created_dt < cutoff:
+            excluded.append({
+                "id": model_id,
+                "reason": "older_than_cap",
+                "created_at": created_at,
+                "age_days": round((
+                    datetime.now(timezone.utc) - created_dt
+                ).total_seconds() / 86400, 2),
                 "params_b": params_b,
                 "size_gb": size_gb,
                 "size_basis": size_basis,
@@ -461,6 +492,8 @@ def _print_report(report: dict, quiet: bool) -> None:
                     print(
                         f"    excluded: {row['id']} | reason={row.get('reason')} "
                         f"| params={params_text} | size={size_text} ({row.get('size_basis') or '?'})"
+                        f" | age={row.get('age_days') if row.get('age_days') is not None else 'unknown'}d "
+                        f"| created={row.get('created_at') or '-'}"
                     )
 
 
