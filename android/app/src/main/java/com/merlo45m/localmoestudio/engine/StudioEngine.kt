@@ -35,7 +35,11 @@ object StudioEngine {
                 append(baseHtml.take(20000))
             }
         }
-        val planRaw = LocalModelClient.chat(model, plannerSystem, plannerUser, 700)
+        val planRaw = try {
+            LocalModelClient.chat(model, plannerSystem, plannerUser, 700)
+        } catch (e: Exception) {
+            ""
+        }
         val parsedPlan = try {
             parsePlan(planRaw)
         } catch (e: Exception) {
@@ -59,21 +63,25 @@ object StudioEngine {
             append("\nReturn only the complete HTML document.")
         }
 
-        var html = extractHtml(LocalModelClient.chat(model, coderSystem, coderUser, 3000))
-        var lastError = "HTML was empty"
-        var attempts = 0
-        while (!isValidHtml(html) && attempts < 2) {
-            attempts++
-            lastError = if (html.isBlank()) "HTML was empty" else "HTML failed validation"
-            val repair = "Your previous output failed validation: $lastError. Return only a complete, valid single-file HTML document with <html>, <head>, <body>, embedded CSS, and JavaScript. Do not use markdown fences."
-            val retryUser = if (html.isBlank()) coderUser else coderUser + "\n\nPrevious output that failed:\n$html"
-            html = extractHtml(LocalModelClient.chat(model, coderSystem, repair + "\n\n" + retryUser, 3000))
+        val coderResult = runCatching {
+            var generated = extractHtml(LocalModelClient.chat(model, coderSystem, coderUser, 3000))
+            var lastError = "HTML was empty"
+            var attempts = 0
+            while (!isValidHtml(generated) && attempts < 2) {
+                attempts++
+                lastError = if (generated.isBlank()) "HTML was empty" else "HTML failed validation"
+                val repair = "Your previous output failed validation: $lastError. Return only a complete, valid single-file HTML document with <html>, <head>, <body>, embedded CSS, and JavaScript. Do not use markdown fences."
+                val retryUser = if (generated.isBlank()) coderUser else coderUser + "\n\nPrevious output that failed:\n$generated"
+                generated = extractHtml(LocalModelClient.chat(model, coderSystem, repair + "\n\n" + retryUser, 3000))
+            }
+            generated
         }
+        var html = coderResult.getOrDefault("")
         val usedFallback = !isValidHtml(html)
         if (usedFallback) {
             html = fallbackHtml(prompt, plan.plan)
-            lastError = "generated HTML failed validation; used a basic fallback page"
         }
+        val modelWarning = if (coderResult.isFailure) "Local model request failed; a basic fallback page was used." else null
 
         val taskId = System.currentTimeMillis().toString()
         val dir = File(context.filesDir, "projects/$taskId").apply { mkdirs() }
@@ -97,6 +105,7 @@ object StudioEngine {
                 if (plannerWarning != null) add(plannerWarning)
                 if (routeMismatch) add("Planner chose ${plan.route}; this build used the web app milestone.")
                 if (usedFallback) add("Generated HTML failed validation; a basic fallback page was used.")
+                if (modelWarning != null) add(modelWarning)
             },
             model = model
         )
