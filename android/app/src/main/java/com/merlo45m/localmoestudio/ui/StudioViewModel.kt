@@ -1,0 +1,176 @@
+package com.merlo45m.localmoestudio.ui
+
+import android.app.Application
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.merlo45m.localmoestudio.engine.LocalModelClient
+import com.merlo45m.localmoestudio.engine.StudioEngine
+import com.merlo45m.localmoestudio.model.BuildResult
+import com.merlo45m.localmoestudio.model.ChatItem
+import com.merlo45m.localmoestudio.model.ChatKind
+import com.merlo45m.localmoestudio.model.RadarCandidate
+import com.merlo45m.localmoestudio.radar.RadarRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+class StudioViewModel(app: Application) : AndroidViewModel(app) {
+    private val _messages = MutableStateFlow<List<ChatItem>>(emptyList())
+    val messages = _messages.asStateFlow()
+
+    private val _building = MutableStateFlow(false)
+    val building = _building.asStateFlow()
+
+    private val _status = MutableStateFlow("Checking local engine...")
+    val status = _status.asStateFlow()
+
+    private val _preview = MutableStateFlow<BuildResult?>(null)
+    val preview = _preview.asStateFlow()
+
+    private val _radar = MutableStateFlow<List<RadarCandidate>>(emptyList())
+    val radar = _radar.asStateFlow()
+
+    private val _radarStatus = MutableStateFlow("No radar check yet")
+    val radarStatus = _radarStatus.asStateFlow()
+
+    private var lastHtml: String? = null
+    private val prefs = getApplication<Application>().getSharedPreferences("radar", android.content.Context.MODE_PRIVATE)
+
+    init {
+        loadRadar()
+        checkEngine()
+        RadarRepository.schedule(getApplication())
+    }
+
+    private fun loadRadar() {
+        val raw = prefs.getString("candidates", null) ?: return
+        val array = JSONArray(raw)
+        _radar.value = (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            RadarCandidate(
+                id = item.optString("id"),
+                lastModified = item.optString("lastModified"),
+                downloads = item.optInt("downloads"),
+                likes = item.optInt("likes"),
+                sizeMb = if (item.isNull("sizeMb")) null else item.optLong("sizeMb"),
+                recommendation = item.optString("recommendation"),
+                reason = item.optString("reason")
+            )
+        }
+        _radarStatus.value = prefs.getString("status", "No radar check yet") ?: "No radar check yet"
+    }
+
+    fun checkEngine() {
+        viewModelScope.launch {
+            _status.value = "Checking local engine..."
+            val state = withContext(Dispatchers.IO) { LocalModelClient.checkEngine() }
+            _status.value = if (state.ok) {
+                "Local engine: ready (${state.model})"
+            } else {
+                "Local engine: not running — start the phone llama-server"
+            }
+        }
+    }
+
+    fun send(prompt: String) {
+        runBuild(prompt, null, false)
+    }
+
+    fun revise(prompt: String) {
+        runBuild(prompt, lastHtml, true)
+    }
+
+    fun openPreview(build: BuildResult) {
+        _preview.value = build
+    }
+
+    fun closePreview() {
+        _preview.value = null
+    }
+
+    fun checkRadar() {
+        viewModelScope.launch {
+            _radarStatus.value = "Checking models..."
+            val result = withContext(Dispatchers.IO) { RadarRepository.check() }
+            result.onSuccess {
+                _radar.value = it.candidates
+                _radarStatus.value = it.message
+                val array = JSONArray()
+                _radar.value.forEach { candidate ->
+                    array.put(
+                        JSONObject()
+                            .put("id", candidate.id)
+                            .put("lastModified", candidate.lastModified)
+                            .put("downloads", candidate.downloads)
+                            .put("likes", candidate.likes)
+                            .put("sizeMb", candidate.sizeMb ?: JSONObject.NULL)
+                            .put("recommendation", candidate.recommendation)
+                            .put("reason", candidate.reason)
+                    )
+                }
+                prefs.edit()
+                    .putString("candidates", array.toString())
+                    .putString("status", it.message)
+                    .apply()
+            }
+            result.onFailure { error ->
+                _radarStatus.value = "Radar failed: ${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+    }
+
+    private fun runBuild(prompt: String, baseHtml: String?, isRevision: Boolean) {
+        viewModelScope.launch {
+            _building.value = true
+            _status.value = if (isRevision) "Revising app..." else "Planning with local agents..."
+            _messages.value += ChatItem(
+                id = UUID.randomUUID().toString(),
+                kind = ChatKind.STATUS,
+                text = if (isRevision) "Revising the last app with the local pipeline..." else "Planning with the local pipeline..."
+            )
+            Log.i("LocalMoe", "build start: $prompt")
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    withTimeout(90_000) {
+                        StudioEngine.build(getApplication(), prompt, baseHtml)
+                    }
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.w("LocalMoe", "build timed out")
+                Result.failure(Exception("Build timed out after 90 seconds. The local engine may be busy; check the status and try again."))
+            } catch (e: Exception) {
+                Log.e("LocalMoe", "build failed", e)
+                Result.failure(e)
+            }
+            _building.value = false
+            result.onSuccess { build ->
+                Log.i("LocalMoe", "build success: ${build.taskId} ${build.filePath}")
+                lastHtml = build.html
+                _messages.value += ChatItem(
+                    id = UUID.randomUUID().toString(),
+                    kind = ChatKind.ASSISTANT,
+                    text = "Built with ${build.pipeline.joinToString(" → ")} — model: ${build.model}. Open preview to inspect it.",
+                    build = build
+                )
+                _status.value = "Ready — preview available"
+            }
+            result.onFailure { error ->
+                Log.e("LocalMoe", "build failed UI: ${error.message}", error)
+                _messages.value += ChatItem(
+                    id = UUID.randomUUID().toString(),
+                    kind = ChatKind.ERROR,
+                    text = error.message ?: "Build failed"
+                )
+                _status.value = "Build failed"
+            }
+        }
+    }
+}

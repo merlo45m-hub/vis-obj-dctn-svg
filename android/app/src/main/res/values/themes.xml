@@ -1,0 +1,17 @@
+<resources>
+    <style name="Theme.LocalMoeStudio" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/local_accent</item>
+        <item name="colorPrimaryVariant">@color/local_accent_variant</item>
+        <item name="colorSecondary">@color/local_accent</item>
+        <item name="colorSecondaryVariant">@color/local_accent_variant</item>
+        <item name="colorError">@color/local_error</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorOnError">#FFFFFF</item>
+        <item name="colorOnBackground">@color/local_text_primary</item>
+        <item name="colorOnSurface">@color/local_text_primary</item>
+        <item name="android:statusBarColor">@color/local_background</item>
+        <item name="android:navigationBarColor">@color/local_background</item>
+        <item name="android:windowBackground">@color/local_background</item>
+    </style>
+</resources>

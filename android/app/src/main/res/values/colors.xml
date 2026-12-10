@@ -1,0 +1,35 @@
+<resources>
+    <color name="local_background">#FAFAFA</color>
+    <color name="local_surface">#FFFFFF</color>
+    <color name="local_surface_variant">#F5F5F5</color>
+    <color name="local_text_primary">#1C1C1E</color>
+    <color name="local_text_secondary">#3A3A3C</color>
+    <color name="local_text_tertiary">#6D6D70</color>
+    <color name="local_text_disabled">#9E9EA0</color>
+    <color name="local_accent">#0096A7</color>
+    <color name="local_accent_variant">#007A87</color>
+    <color name="local_error">#B3261E</color>
+    <color name="local_warning">#8A5A00</color>
+    <color name="local_success">#1E6B3A</color>
+
+    <color name="mission_primary">#FF6B9D</color>
+    <color name="mission_primary_variant">#CC557A</color>
+    <color name="mission_primary_container">#FF99BB</color>
+    <color name="mission_secondary">#4ECDC4</color>
+    <color name="mission_secondary_variant">#3DBBB2</color>
+    <color name="mission_secondary_container">#7EE5DD</color>
+    <color name="mission_tertiary">#FFD166</color>
+    <color name="mission_tertiary_container">#FFE8A3</color>
+    <color name="mission_error">#FF6B6B</color>
+    <color name="mission_error_container">#FF9E9E</color>
+    <color name="mission_background">#121212</color>
+    <color name="mission_surface">#1E1E1E</color>
+    <color name="mission_on_primary">#000000</color>
+    <color name="mission_on_secondary">#000000</color>
+    <color name="mission_on_tertiary">#000000</color>
+    <color name="mission_on_error">#000000</color>
+    <color name="mission_on_background">#FFFFFF</color>
+    <color name="mission_on_surface">#FFFFFF</color>
+    <color name="mission_outline">#6E6E6E</color>
+    <color name="mission_outline_variant">#4A4A4A</color>
+</resources>
