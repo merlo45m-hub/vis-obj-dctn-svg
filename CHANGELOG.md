@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-10 — Real studio loop: deterministic SVG fallback, preview, project log, CI
+
+- Added `svg_gen/template.py`: a valid SVG built from the prompt and detected boxes, with a recorded `generator: template`, `fallback: true`, and `object_count`. It is deterministic, not a neural SVG generator.
+- Changed `svg_gen.generate_svg` to fall back to the template when `llama-cpp-python`/the GGUF ensemble is unavailable or returns empty output, instead of returning `success: false`/an empty SVG. The fallback records the model error for diagnosis.
+- Extended `StudioOrchestrator`: added `log_project` (real JSONL append with `entry_id`/metadata), `preview.html` (SVG, step table, artifacts, links to the manifest/model/log), and `svg_generator`/`svg_fallback`/`log_entry_id`/`project_log` artifacts. The vector-memory default step is no longer used by the studio loop.
+- Added `tests/test_svg_template.py` (3 tests: detections, no detections, and the real `generate_svg` fallback); 44 tests pass.
+- CI now runs the real studio loop after the real 3D and checks the preview, SVG, GLB, and JSONL project log.
+- Real evidence: `main.py studio test.jpg` with `llama-cpp-python` absent produced 3 detections, a 2,816-byte valid SVG, a 4,668-byte GLB, a preview, a project log, and a clean manifest; the full `scripts/ci.sh` run passed 44 tests plus evaluation 3/3, manifest evaluation 3/3, and the 3D/studio real slices.
+- Docs: README, `docs/studio-contract.md`, and this changelog updated; the README marks the studio loop as real for detection/template SVG/3D/preview/log and lists the neural SVG, vector memory, and phone UI as still unverified.
+- Limits: the template is deterministic and not a model-backed SVG result; the neural SVG path (llama.cpp + GGUF) and vector memory remain unverified; the phone UI and full app-level AI Studio surface remain.
+
 ## 2026-12-09 — 7-day radar cap and SVG search
 
 - Added a default 7-day `createdAt` cap to every discover query (`DEFAULT_MAX_AGE_DAYS=7`, overridable per query). Older candidates are excluded with `older_than_cap`, age, and created date. An empty-state test found 3 recent new candidates, 31 excluded, and 13 older than 7 days.

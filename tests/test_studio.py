@@ -29,10 +29,10 @@ async def default_three(input_path, detections, output_format="stl", backend="au
     return {"success": True, "output_path": str(path), "format": output_format, "backend": "test", "object_count": len(detections)}
 
 
-async def default_memory(content, metadata=None, **kwargs):
-    return {"success": True, "entry_id": "mem_1"}
+async def default_log(content, metadata=None, **kwargs):
+    return {"success": True, "entry_id": "log_1"}
 
-def make_registry(detect=None, svg=None, three=None, memory=None):
+def make_registry(detect=None, svg=None, three=None, log=None):
     registry = ToolRegistry()
 
     def add(name, function, required, properties, output_contract):
@@ -57,7 +57,8 @@ def make_registry(detect=None, svg=None, three=None, memory=None):
         "generate_svg",
         svg or default_svg,
         ["prompt"],
-        {"prompt": {"type": "string"}, "style": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}},
+        {"prompt": {"type": "string"}, "style": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"},
+         "detections": {"type": "array"}, "source_width": {"type": "number"}, "source_height": {"type": "number"}},
         {"kind": "svg", "validate": "non-empty svg"},
     )
     add(
@@ -76,8 +77,8 @@ def make_registry(detect=None, svg=None, three=None, memory=None):
         {"kind": "mesh", "validate": "non-empty mesh file"},
     )
     add(
-        "store_memory",
-        memory or default_memory,
+        "log_project",
+        log or default_log,
         ["content"],
         {"content": {"type": "string"}, "metadata": {"type": "object"}},
         {"kind": "json", "validate": "entry_id"},
@@ -110,8 +111,9 @@ class StudioOrchestratorTest(unittest.TestCase):
         self.assertTrue(Path(manifest["artifacts"]["manifest_path"]).exists())
         self.assertEqual(
             [step["name"] for step in manifest["steps"]],
-            ["detect_objects", "generate_svg", "convert_2d_to_3d_code", "store_memory"],
+            ["detect_objects", "generate_svg", "convert_2d_to_3d_code", "log_project"],
         )
+        self.assertEqual(manifest["artifacts"]["log_entry_id"], "log_1")
 
     def test_3d_failure_keeps_svg(self):
         async def fail_three(**kwargs):
@@ -130,11 +132,11 @@ class StudioOrchestratorTest(unittest.TestCase):
         self.assertFalse(manifest["artifacts"].get("model_3d"))
         self.assertTrue(any("3D failed" in warning for warning in manifest["warnings"]))
 
-    def test_memory_failure_is_warning(self):
-        async def fail_memory(**kwargs):
-            return {"success": False, "error": "memory down"}
+    def test_log_failure_is_warning(self):
+        async def fail_log(**kwargs):
+            return {"success": False, "error": "log down"}
 
-        orchestrator = StudioOrchestrator(tool_registry=make_registry(memory=fail_memory))
+        orchestrator = StudioOrchestrator(tool_registry=make_registry(log=fail_log))
         manifest = asyncio.run(orchestrator.run(
             str(self.input),
             enable_3d=False,
@@ -142,7 +144,7 @@ class StudioOrchestratorTest(unittest.TestCase):
             output_dir=str(Path(self.tempdir.name) / "out4"),
         ))
         self.assertTrue(manifest["success"])
-        self.assertTrue(any("store_memory" in warning for warning in manifest["warnings"]))
+        self.assertTrue(any("log_project" in warning for warning in manifest["warnings"]))
         self.assertFalse(manifest["artifacts"].get("model_3d"))
 
     def test_openscad_code_and_trimesh_export(self):

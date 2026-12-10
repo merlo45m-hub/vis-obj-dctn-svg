@@ -79,6 +79,10 @@ async def run_studio(args):
             print(f"  SVG: {artifacts['svg_path']} ({artifacts.get('svg_bytes')} bytes)")
         if artifacts.get("model_3d"):
             print(f"  3D: {artifacts['model_3d']} ({artifacts.get('model_3d_backend')})")
+        if artifacts.get("preview_path"):
+            print(f"  Preview: {artifacts['preview_path']}")
+        if artifacts.get("project_log"):
+            print(f"  Project log: {artifacts['project_log']}")
         for warning in manifest["warnings"]:
             print(f"  warning: {warning}")
         for error in manifest["errors"]:

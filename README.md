@@ -32,7 +32,7 @@ Google AI Studio is remote. This is the local version: small, cutting-edge model
 - **Local runtime** — Android/Termux + MagicDesk/Shroot for the heavier local stack; on-device inference; local vector memory; no cloud egress. `scripts/install_shroot_heavy.sh` and `scripts/download_models.py` are the intake/setup path.
 - **Pipeline** — image → detection → SVG/2D → 3D (the current core path), plus the text/tool orchestration layer.
 
-## Current build — verified vs prototype (2026-12-09)
+## Current build — verified vs prototype (2026-12-10)
 
 ### Real slice: detection through the manifest contract
 
@@ -53,7 +53,7 @@ This is a real tool slice end to end: real input → real model → real artifac
 
 `orchestrator/contract.py` builds manifests and validates them before execution. The registry validates parameters and output contracts; fake adapters are rejected in real manifests; execution stops at the first failure and keeps partial artifacts. `tests/test_contract.py` covers valid execution, unknown tool, missing dependency, invalid parameter, cycle, fake rejection, and stop-on-failure. See `docs/studio-contract.md` for the schema, failure matrix, and rules.
 
-41 tests pass: 8 contract tests, 8 studio-loop wiring tests, 8 engine tests, 6 manifest-engine tests, 2 evaluation-gate tests, 6 custom-suite/manifest-gate tests, and 3 detect-to-3D manifest tests. The studio-loop tests are wiring checks, not product tests.
+44 tests pass: 8 contract tests, 8 studio-loop wiring tests, 8 engine tests, 6 manifest-engine tests, 2 evaluation-gate tests, 6 custom-suite/manifest-gate tests, 3 detect-to-3D manifest tests, and 3 template/fallback tests. The studio-loop wiring tests are not product tests; the real studio loop is verified separately below.
 
 ### Algorithms, modules, and engines
 
@@ -73,7 +73,14 @@ See `docs/engines-modules.md` for contracts, the fallback procedure, the improve
 
 ### Real 3D slice (detect → manifest → mesh)
 
-`main.py 3d test.jpg` runs the manifest contract: `detect` → `model`, with the detections passed by `${steps.detect.data.detections}`. The 3D adapter makes primitives from the boxes via trimesh (or OpenSCAD when selected), and the CLI loads the GLB and reports vertices/faces/bounds. Real run on `test.jpg`: 3 detections, 108 vertices / 204 faces, `test_code.glb`; see `docs/real-3d-slice.md` for the manifest, reference rules, and evidence. This is code-based primitives, not photogrammetry or mesh diffusion. The broad `studio` loop is still a prototype; its 8 fake-tool tests are wiring checks, not product proof.
+`main.py 3d test.jpg` runs the manifest contract: `detect` → `model`, with the detections passed by `${steps.detect.data.detections}`. The 3D adapter makes primitives from the boxes via trimesh (or OpenSCAD when selected), and the CLI loads the GLB and reports vertices/faces/bounds. Real run on `test.jpg`: 3 detections, 108 vertices / 204 faces, `test_code.glb`; see `docs/real-3d-slice.md` for the manifest, reference rules, and evidence. This is code-based primitives, not photogrammetry or mesh diffusion.
+
+### Real studio loop (detect → SVG → 3D → preview/log)
+
+`main.py studio` runs the same contract end to end: detect → generate SVG → convert to 3D → log the project → write a manifest and a preview. Verified on 2026-12-10 with the real YOLO model and the real template SVG generator: 3 detections, a 2,816-byte valid SVG, a 4,668-byte GLB, `preview.html`, `project.jsonl`, and a manifest with no errors/warnings. `llama-cpp-python` is not installed on the VPS, so `generate_svg` recorded `generator: template`, `fallback: true`; the template is deterministic and is not claimed to be a neural SVG generator. `preview.html` renders the SVG, the step table, the artifacts, and links to the manifest/model/log. The 8 fake-tool studio tests remain wiring checks; this run is the product-path evidence for the loop.
+
+The SVG model path is still an extension point: `llama-cpp-python` plus the GGUF SVG models must be present for the neural generator, and the current environment has neither. Vector memory (`store_memory`) is not part of the studio loop; the real log is `project.jsonl`. The phone UI and full app-level AI Studio surface remain.
+
 
 ### Keeping models current
 
@@ -84,7 +91,7 @@ See `docs/engines-modules.md` for contracts, the fallback procedure, the improve
 - TripoSR/LLM/memory/audio integrations are partial; memory is a mock/default and audio is partial.
 - The phone UI and the full app-level AI Studio surface are not built.
 - Model provenance: the detector URL is pinned, but a verifiable SHA256 is not recorded; add it before treating the download as reproducible.
-- Broad studio dependencies (llama.cpp/chromadb paths) and the real SVG/LLM/memory model runs are not verified here.
+- The studio loop is real for detection, template SVG, code-based 3D, preview, and the project log; the neural SVG generator (llama.cpp + GGUF), vector memory, and the phone UI remain unverified. The template SVG is a deterministic fallback, not a model-backed SVG result.
 
 ## How the loop works
 
@@ -114,11 +121,11 @@ venv/bin/python main.py evaluate-manifest --suite evaluation_cases.example.json 
 venv/bin/python main.py detect-engine-manifest test.jpg --out output/engine-manifest
 venv/bin/python main.py 3d test.jpg --out output/real-3d --format glb --backend trimesh
 
-# CI (portable runner; real evaluation/3D only when test.jpg/model exist)
+# CI (portable runner; real evaluation/3D/studio only when test.jpg/model exist)
 PYTHON=venv/bin/python bash scripts/ci.sh
 
-# Prototype broad loop (uses the real tool adapters where available)
-venv/bin/python main.py studio test.jpg --prompt "make a scene" --no-memory
+# Real studio loop: detect -> SVG (template fallback when the LLM SVG is absent) -> 3D -> preview/log
+venv/bin/python main.py studio test.jpg --prompt "make a still life" --format glb --backend trimesh --output-dir output/real-studio --json
 
 # Tests
 venv/bin/python -m pytest -q
@@ -152,9 +159,10 @@ A manifest is immutable and explicit: request id, intent, workspace, `test_mode`
 - `detection/` — object detection, including the contour fallback.
 - `detection/contours.py` — OpenCV generic contour fallback.
 - `svg_gen/` — SVG/vector generation.
+- `svg_gen/template.py` — deterministic SVG fallback from the prompt and detections, with a recorded generator/fallback flag.
 - `to3d/` — 2D→3D conversion (TripoSR stub and code-based adapter).
 - `to3d/code_adapter.py` — OpenSCAD/trimesh code-based 3D fallback.
-- `orchestrator/studio.py` — broad studio loop and artifact manifest (prototype).
+- `orchestrator/studio.py` — studio loop, preview/project log, and artifact manifest.
 - `memory/` — vector memory/retrieval.
 - `audio/` — audio processing.
 - `config/` — model/settings.
@@ -167,16 +175,17 @@ A manifest is immutable and explicit: request id, intent, workspace, `test_mode`
 - `tests/test_evaluation.py` — semantic vs availability fallback gate tests.
 - `tests/test_evaluation_cases.py` — custom suite loading and manifest evaluate-step success/failure/valuation tests.
 - `tests/test_detect_3d.py` — detect-to-3D manifest reference wiring, undeclared-dependency rejection, and stop-on-failure tests.
-- `tests/test_studio.py` — broad loop wiring tests (fake tools).
+- `tests/test_studio.py` — studio loop wiring tests (fake tools).
+- `tests/test_svg_template.py` — template SVG validity, no-detection output, and the real `generate_svg` fallback path.
 - `requirements.txt` — Python dependencies.
 
 ## Status and roadmap
 
-- Status: real detection slice verified through the manifest/execution contract (3 detections on a real image); engine layer verified with primary YOLO, forced contour fallback, deterministic planning, evaluation harness (3/3 normal, 2/3 with model unavailable and the semantic fallback gate firing), manifest module steps (primary/fallback recorded), custom evaluation suites (JSON case types), a manifest evaluation gate (3/3 normal; 2/3 and step failure with the model unavailable), a real detect-to-3D manifest slice (3 detections → GLB, 108 vertices / 204 faces, model restored after forced runs), and the portable CI runner (41 tests pass). The broad studio loop is a prototype; the 3D output is code-based primitives, not a reconstructed object; the phone UI and the full app-level AI Studio surface follow.
+- Status: real detection slice verified through the manifest/execution contract (3 detections on a real image); engine layer verified with primary YOLO, forced contour fallback, deterministic planning, evaluation harness (3/3 normal, 2/3 with model unavailable and the semantic fallback gate firing), manifest module steps (primary/fallback recorded), custom evaluation suites (JSON case types), a manifest evaluation gate (3/3 normal; 2/3 and step failure with the model unavailable), a real detect-to-3D manifest slice (3 detections → GLB, 108 vertices / 204 faces, model restored after forced runs), and the portable CI runner (44 tests pass). The 3D output is code-based primitives, not a reconstructed object; the phone UI and the full app-level AI Studio surface follow.
 
-- Model watch: 14 pinned entries (10 unchanged, 3 fresh baselines, 1 no_source); 20 radar queries, 12 candidates, 6 new; daily 08:00 with Telegram; token at /root/secrets/hf_token; no auto-download; 41 pytest tests pass.
-- Roadmap: more modules/model-backed reasoning → phone UI → full studio flows → preview/diff/iterate.
-- Known issues: pinned model hashes not recorded; contour fallback is generic and may be empty/noisy; 3D is code-based primitives (boxes/cylinders), not photogrammetry or mesh diffusion; the broad studio loop is still a prototype; reasoning is deterministic, not model-backed; the default suite uses `test.jpg` and the sample image/model are local assets, so hosted CI skips the real slice; the Gitea Actions workflow has not run on a hosted runner yet; TripoSR/LLM/memory/audio partial; broad studio dependencies and real SVG/LLM/memory runs unverified; the contract/fake/stop/engine/evaluation/suite/3D behavior is tested, while the full app-level AI Studio claim is not yet met.
+- Model watch: 14 pinned entries (10 unchanged, 3 fresh baselines, 1 no_source); 20 radar queries, 12 candidates, 6 new; daily 08:00 with Telegram; token at /root/secrets/hf_token; no auto-download; 44 pytest tests pass.
+- Roadmap: real studio loop (done) → model-backed reasoning → phone UI → full studio flows → preview/diff/iterate.
+- Known issues: pinned model hashes not recorded; contour fallback is generic and may be empty/noisy; 3D is code-based primitives (boxes/cylinders), not photogrammetry or mesh diffusion; the neural SVG (llama.cpp/GGUF), vector memory, and phone UI remain unverified, while the template SVG and log are real; reasoning is deterministic, not model-backed; the default suite uses `test.jpg` and the sample image/model are local assets, so hosted CI skips the real slice; the Gitea Actions workflow has not run on a hosted runner yet; TripoSR/LLM/memory/audio partial; the contract/fake/stop/engine/evaluation/suite/3D/studio behavior is tested, while the full app-level AI Studio claim is not yet met.
 
 - Model watch limits: the three blocked entries were replaced; ultimate-svg still has no source; no 404; the fresh TTS is Indian English; the fresh 3D/reranker are candidates, not downloaded; GGUF parameter counts are not exposed, so 1.5GB is a repository-size proxy; no auto-download; the token must be stored in the VPS secret path; detector SHA256 still missing.
 

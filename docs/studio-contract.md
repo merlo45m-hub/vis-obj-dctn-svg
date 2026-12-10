@@ -74,7 +74,7 @@ The manifest is not rewritten; `execution.json` is the execution record.
 - Fake/stub tools are test doubles. They must be marked `adapter: fake`, `fake_allowed: true`, and used only with `test_mode: true`.
 - A real manifest containing a fake tool fails validation. Fake results are never returned as real artifacts.
 - Fake-tool tests are wiring checks, not product tests. The product claim for a slice requires a real input and a real artifact.
-- Current tests: 16 passing. Eight studio tests exercise the prototype loop with fake tools (wiring). Eight contract tests exercise valid/unknown/missing-dependency/invalid-parameter/cycle/fake-rejection/stop-on-failure behavior.
+- Current tests: 44 passing. Eight studio tests exercise the prototype loop with fake tools (wiring); three template/fallback tests cover the deterministic SVG generator and the real `generate_svg` fallback; eight contract tests exercise valid/unknown/missing-dependency/invalid-parameter/cycle/fake-rejection/stop-on-failure behavior.
 
 ## Failure matrix
 
@@ -92,8 +92,11 @@ The manifest is not rewritten; `execution.json` is the execution record.
 
 - `orchestrator/contract.py` — `build_manifest`, `build_detect_manifest`, `validate_manifest`, `execute_manifest`.
 - `orchestrator/tools.py` — `Tool` now carries `output_contract`, `adapter`, `fake_allowed`; the registry validates arguments/outputs.
+- `orchestrator/studio.py` — real studio loop: detect → SVG → 3D → `log_project` → manifest → `preview.html`; the SVG generator falls back to `svg_gen/template.py` and records `generator`/`fallback`.
+- `svg_gen/template.py` — deterministic SVG from a prompt and detections; not a neural SVG generator.
 - `main.py detect-manifest` — builds and executes a one-step detection manifest with the real YOLOv10n tool.
-- `tests/test_contract.py` — contract behavior; `tests/test_studio.py` — prototype wiring.
+- `main.py studio` — builds and executes the real studio manifest and writes `manifest.json`, `preview.html`, `project.jsonl`, the SVG, and the 3D model.
+- `tests/test_contract.py` — contract behavior; `tests/test_studio.py` — studio wiring; `tests/test_svg_template.py` — template validity and the fallback path.
 
 Real slice evidence (2026-12-09):
 
@@ -105,9 +108,16 @@ Real slice evidence (2026-12-09):
 
 Caveat: the detector model URL is pinned in `config/models.yaml`, but a verifiable SHA256 is not yet recorded. The run proves the tool path, not model provenance. Add the hash before treating the download as reproducible.
 
+Real studio loop evidence (2026-12-10):
+
+- Command: `venv/bin/python main.py studio test.jpg --prompt "a simple still life with a bottle and a person" --output-dir /tmp/vis-studio-check --format glb --backend trimesh --json`.
+- Result: `success: true`, 3 detections, `svg_generator: template`, `svg_fallback: true` (llama-cpp-python is not installed), a 2,816-byte valid SVG, a 4,668-byte GLB, `preview.html`, `project.jsonl`, and no errors/warnings.
+- The preview renders the SVG, steps, artifacts, and links to the manifest/model/log; the project log is a real JSONL append, not a memory mock.
+- The neural SVG path (llama.cpp + GGUF) and vector memory remain unverified; the template is a deterministic fallback and is not claimed as model-backed SVG quality.
+
 ## 3D slice and next work
 
-The 3D adapter (`to3d/code_adapter.py`) is a real code-based path for primitives; the real detector → manifest → mesh slice is implemented and verified (`main.py 3d test.jpg`, 108 vertices / 204 faces). See `docs/real-3d-slice.md`. The forced model-unavailable run stops at detect with no mesh; after that, the SVG/LLM/memory slices and the phone UI.
+The 3D adapter (`to3d/code_adapter.py`) is a real code-based path for primitives; the real detector → manifest → mesh slice is implemented and verified (`main.py 3d test.jpg`, 108 vertices / 204 faces). See `docs/real-3d-slice.md`. The studio loop is also real end to end for detection, template SVG, code-based 3D, preview, and the project log; `llama-cpp-python`/GGUF SVG generation and vector memory remain the unverified model slices, followed by the phone UI and full app-level AI Studio surface.
 
 ## Reproduce
 
@@ -116,5 +126,7 @@ cd /root/vis-obj-dctn-svg
 venv/bin/python -m pip install -q onnxruntime opencv-python-headless pytest
 curl -L -o models/yolov10n.onnx https://github.com/THU-MIG/yolov10/releases/download/v1.1/yolov10n.onnx
 venv/bin/python main.py detect-manifest test.jpg --out output/real-test --json
+venv/bin/python main.py 3d test.jpg --out output/real-3d --format glb --backend trimesh
+venv/bin/python main.py studio test.jpg --prompt "a bottle and a person" --output-dir output/real-studio --format glb --backend trimesh --json
 venv/bin/python -m pytest -q
 ```
