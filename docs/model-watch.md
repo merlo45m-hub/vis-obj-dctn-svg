@@ -31,7 +31,7 @@ The pinned check now reports 14 entries, 0 auth_required, 0 errors, and 1 no_sou
 
 ## Daily 1B mobile radar
 
-The config has 20 queries: 10 broad queries sorted by downloads and 10 new-release queries sorted by `createdAt` (limit 5). Every query caps at 1.0B parameters or 1.5GB repository size. Safetensors metadata gives an exact parameter count; GGUF repos expose a file/repo total, not parameter counts, so the 1.5GB cap is a proxy for those. The first run with the supplied token: 20 queries, 12 candidates, 6 new.
+The config has 20 queries: 10 broad queries sorted by downloads and 10 new-release queries sorted by `createdAt` (limit 5). Every query caps at 1.0B parameters or 1.5GB repository size. Every discover query is also capped to the last 7 days by `createdAt` (`DEFAULT_MAX_AGE_DAYS=7`, overridable per query); older candidates are excluded with `older_than_cap`, age, and created date. Safetensors metadata gives an exact parameter count; GGUF repos expose a file/repo total, not parameter counts, so the 1.5GB cap is a proxy for those. A test with an empty state found 3 recent new candidates, 31 excluded, and 13 older than 7 days.
 
 ## Token / gated models
 
@@ -61,6 +61,7 @@ Cron jobs: pinned `6b01c7d9bf19` (next 20:37), daily radar `1251456d1d0d` / `mod
 - Gated/private repos need a token with access; a 404/401 may still mean the token lacks access.
 - GGUF metadata does not expose parameter counts; the 1.5GB cap is a repository-size proxy for GGUF/unknown-size repos, not a parameter count.
 - `ultimate-svg` has no known source; the pinned config needs a repo/URL before it can be tracked.
+- The 7-day cap is a recency window, not a quality claim. The 7-day SVG search found no clean small generation replacement (mostly 3.3B/6.7GB models, adapters, or image-to-image conversions), so `ultimate-svg` remains no_source.
 - The fresh TTS alternative is Indian English, not neutral English/Spanish; the fresh 3D and reranker are candidates, not downloaded models. Detector SHA256 is still unrecorded; the watcher checks the GitHub release, not model provenance.
 - The watcher is not covered by the pytest suite; it was verified by manual pinned/discover runs, quiet runs, and the cron smoke delivery.
 
