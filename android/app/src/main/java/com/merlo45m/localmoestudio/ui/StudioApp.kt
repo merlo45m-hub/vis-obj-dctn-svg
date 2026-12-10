@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -49,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.merlo45m.localmoestudio.model.BuildResult
 import com.merlo45m.localmoestudio.model.ChatItem
 import com.merlo45m.localmoestudio.model.ChatKind
+import com.merlo45m.localmoestudio.radar.RadarRepository
 
 @Composable
 fun LocalMoeTheme(content: @Composable () -> Unit) {
@@ -110,6 +112,7 @@ fun ChatScreen(viewModel: StudioViewModel, onOpenRadar: () -> Unit) {
         Column(
             modifier = Modifier
                 .padding(padding)
+                .imePadding()
                 .fillMaxSize()
         ) {
             if (building) {
@@ -242,6 +245,7 @@ fun PreviewScreen(
         Column(
             modifier = Modifier
                 .padding(padding)
+                .imePadding()
                 .fillMaxSize()
         ) {
             Text(
@@ -299,7 +303,9 @@ fun RadarScreen(viewModel: StudioViewModel, onBack: () -> Unit) {
     ) { _ -> viewModel.checkRadar() }
 
     LaunchedEffect(Unit) {
-        if (viewModel.radarStatus.value == "No radar check yet") viewModel.checkRadar()
+        val needsRefresh = viewModel.radarStatus.value == "No radar check yet" ||
+            viewModel.radar.value.any { it.sizeMb == null || it.createdAt.isBlank() }
+        if (needsRefresh) viewModel.checkRadar()
     }
 
     fun requestCheck() {
@@ -358,8 +364,12 @@ fun RadarScreen(viewModel: StudioViewModel, onBack: () -> Unit) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(candidate.id, style = MaterialTheme.typography.titleSmall)
+                            val size = candidate.sizeMb?.toString() ?: "unknown"
+                            val downloads = candidate.downloads?.toString() ?: "unknown"
+                            val likes = candidate.likes?.toString() ?: "unknown"
+                            val released = RadarRepository.formatReleaseDate(candidate.createdAt)
                             Text(
-                                text = "${candidate.recommendation} · ${candidate.sizeMb ?: "unknown"} MB · downloads ${candidate.downloads} · likes ${candidate.likes}",
+                                text = "${candidate.recommendation} · $size MB · downloads $downloads · likes $likes · released $released",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             Text(candidate.reason, style = MaterialTheme.typography.bodySmall)

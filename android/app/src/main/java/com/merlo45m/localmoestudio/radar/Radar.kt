@@ -28,47 +28,125 @@ import java.util.concurrent.TimeUnit
 object RadarRepository {
     data class RadarResult(val candidates: List<RadarCandidate>, val message: String)
 
+    private data class RadarDetail(
+        val sizeMb: Long?,
+        val createdAt: String?,
+        val downloads: Long?,
+        val likes: Long?
+    )
+
     suspend fun check(): Result<RadarResult> = withContext(Dispatchers.IO) {
         runCatching {
-        val connection = (URL("https://huggingface.co/api/models?sort=lastModified&direction=-1&limit=50")
-            .openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 5000
-            readTimeout = 15000
+            val connection = (URL("https://huggingface.co/api/models?sort=lastModified&direction=-1&limit=50")
+                .openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5000
+                readTimeout = 15000
+            }
+            val code = connection.responseCode
+            if (code !in 200..299) throw Exception("HF HTTP $code")
+            val text = connection.inputStream.bufferedReader().use { it.readText() }
+            val array = JSONArray(text)
+            val now = System.currentTimeMillis()
+            val base = (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("id", "")
+                if (id.isBlank()) return@mapNotNull null
+                val lastModified = item.optString("lastModified", "")
+                val createdAt = item.optString("createdAt", "")
+                RadarCandidate(
+                    id = id,
+                    lastModified = lastModified,
+                    createdAt = createdAt,
+                    downloads = longOrNull(item, "downloads"),
+                    likes = longOrNull(item, "likes"),
+                    sizeMb = null,
+                    recommendation = "",
+                    reason = ""
+                )
+            }.filterNotNull().take(20)
+
+            val candidates = mutableListOf<RadarCandidate>()
+            for (candidate in base) {
+                val detail = fetchDetail(candidate.id)
+                val sizeMb = detail?.sizeMb
+                val createdAt = detail?.createdAt ?: candidate.createdAt
+                val downloads = detail?.downloads ?: candidate.downloads
+                val likes = detail?.likes ?: candidate.likes
+                val ageDays = if (candidate.lastModified.isBlank()) 9999 else {
+                    val millis = runCatching { java.time.Instant.parse(candidate.lastModified).toEpochMilli() }.getOrNull() ?: 0L
+                    if (millis == 0L) 9999 else ((now - millis) / 86400000L).coerceAtLeast(0)
+                }
+                val recommendation = when {
+                    sizeMb == null -> "Size unknown"
+                    sizeMb <= 1536 && (downloads ?: 0) >= 1000 && ageDays <= 30 -> "Recommended"
+                    sizeMb <= 3072 -> "Monitor"
+                    else -> "Not suitable"
+                }
+                val reason = buildString {
+                    append("size ").append(sizeMb?.toString() ?: "unknown").append(" MB; downloads ")
+                        .append(downloads?.toString() ?: "unknown")
+                    append("; likes ").append(likes?.toString() ?: "unknown")
+                    append("; released ").append(formatReleaseDate(createdAt))
+                    append("; updated ").append(candidate.lastModified.take(10))
+                    if (ageDays > 30) append("; older than 30 days")
+                }
+                candidates.add(
+                    candidate.copy(
+                        createdAt = createdAt,
+                        downloads = downloads,
+                        likes = likes,
+                        sizeMb = sizeMb,
+                        recommendation = recommendation,
+                        reason = reason
+                    )
+                )
+            }
+            RadarResult(candidates, "${candidates.size} candidates analyzed")
         }
-        val code = connection.responseCode
-        if (code !in 200..299) throw Exception("HF HTTP $code")
-        val text = connection.inputStream.bufferedReader().use { it.readText() }
-        val array = JSONArray(text)
-        val now = System.currentTimeMillis()
-        val candidates = (0 until array.length()).mapNotNull { index ->
-            val item = array.optJSONObject(index) ?: return@mapNotNull null
-            val id = item.optString("id", "")
-            if (id.isBlank()) return@mapNotNull null
-            val lastModified = item.optString("lastModified", "")
-            val downloads = item.optInt("downloads", 0)
-            val likes = item.optInt("likes", 0)
-            val storage = item.optLong("usedStorage", -1L)
-            val sizeMb = if (storage > 0) storage / (1024L * 1024L) else null
-            val ageDays = if (lastModified.isBlank()) 9999 else {
-                val millis = runCatching { java.time.Instant.parse(lastModified).toEpochMilli() }.getOrNull() ?: 0L
-                if (millis == 0L) 9999 else ((now - millis) / 86400000L).coerceAtLeast(0)
+    }
+
+    private fun longOrNull(item: JSONObject, key: String): Long? {
+        if (!item.has(key) || item.isNull(key)) return null
+        return item.optLong(key)
+    }
+
+    private fun fetchDetail(id: String): RadarDetail? {
+        return try {
+            val connection = (URL("https://huggingface.co/api/models/$id").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5000
+                readTimeout = 15000
             }
-            val recommendation = when {
-                sizeMb == null -> "Size unknown"
-                sizeMb <= 1536 && downloads >= 1000 && ageDays <= 30 -> "Recommended"
-                sizeMb <= 3072 -> "Monitor"
-                else -> "Not suitable"
+            val code = connection.responseCode
+            if (code !in 200..299) return null
+            val text = connection.inputStream.bufferedReader().use { it.readText() }
+            val item = JSONObject(text)
+            val storage = if (item.has("usedStorage") && !item.isNull("usedStorage")) {
+                item.optLong("usedStorage", -1L)
+            } else {
+                -1L
             }
-            val reason = buildString {
-                append("size ").append(sizeMb ?: "unknown").append(" MB; downloads ").append(downloads)
-                append("; likes ").append(likes).append("; updated ").append(lastModified.take(10))
-                if (ageDays > 30) append("; older than 30 days")
-            }
-            RadarCandidate(id, lastModified, downloads, likes, sizeMb, recommendation, reason)
-        }.filterNotNull().take(20)
-        RadarResult(candidates, "${candidates.size} candidates analyzed")
+            RadarDetail(
+                sizeMb = if (storage > 0) storage / (1024L * 1024L) else null,
+                createdAt = if (item.has("createdAt") && !item.isNull("createdAt")) {
+                    item.optString("createdAt")
+                } else {
+                    null
+                },
+                downloads = longOrNull(item, "downloads"),
+                likes = longOrNull(item, "likes")
+            )
+        } catch (e: Exception) {
+            null
         }
+    }
+
+    fun formatReleaseDate(iso: String): String {
+        if (iso.isBlank()) return "unknown"
+        return runCatching {
+            java.time.Instant.parse(iso).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+        }.getOrElse { "unknown" }
     }
 
     fun schedule(context: Context) {

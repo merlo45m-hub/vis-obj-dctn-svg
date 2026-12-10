@@ -58,8 +58,9 @@ class StudioViewModel(app: Application) : AndroidViewModel(app) {
             RadarCandidate(
                 id = item.optString("id"),
                 lastModified = item.optString("lastModified"),
-                downloads = item.optInt("downloads"),
-                likes = item.optInt("likes"),
+                createdAt = item.optString("createdAt", ""),
+                downloads = if (item.isNull("downloads")) null else item.optLong("downloads"),
+                likes = if (item.isNull("likes")) null else item.optLong("likes"),
                 sizeMb = if (item.isNull("sizeMb")) null else item.optLong("sizeMb"),
                 recommendation = item.optString("recommendation"),
                 reason = item.optString("reason")
@@ -109,8 +110,9 @@ class StudioViewModel(app: Application) : AndroidViewModel(app) {
                         JSONObject()
                             .put("id", candidate.id)
                             .put("lastModified", candidate.lastModified)
-                            .put("downloads", candidate.downloads)
-                            .put("likes", candidate.likes)
+                            .put("createdAt", candidate.createdAt)
+                            .put("downloads", candidate.downloads ?: JSONObject.NULL)
+                            .put("likes", candidate.likes ?: JSONObject.NULL)
                             .put("sizeMb", candidate.sizeMb ?: JSONObject.NULL)
                             .put("recommendation", candidate.recommendation)
                             .put("reason", candidate.reason)
@@ -130,22 +132,22 @@ class StudioViewModel(app: Application) : AndroidViewModel(app) {
     private fun runBuild(prompt: String, baseHtml: String?, isRevision: Boolean) {
         viewModelScope.launch {
             _building.value = true
-            _status.value = if (isRevision) "Revising app..." else "Planning with local agents..."
+            _status.value = if (isRevision) "Revising app..." else "Planning with local agents... this can take a few minutes."
             _messages.value += ChatItem(
                 id = UUID.randomUUID().toString(),
                 kind = ChatKind.STATUS,
-                text = if (isRevision) "Revising the last app with the local pipeline..." else "Planning with the local pipeline..."
+                text = if (isRevision) "Revising the last app with the local pipeline..." else "Planning with the local pipeline... this can take a few minutes."
             )
             Log.i("LocalMoe", "build start: $prompt")
             val result = try {
                 withContext(Dispatchers.IO) {
-                    withTimeout(90_000) {
+                    withTimeout(180_000) {
                         StudioEngine.build(getApplication(), prompt, baseHtml)
                     }
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.w("LocalMoe", "build timed out")
-                Result.failure(Exception("Build timed out after 90 seconds. The local engine may be busy; check the status and try again."))
+                Result.failure(Exception("Build timed out after 3 minutes. The local engine may be busy or slow; check the status and try again."))
             } catch (e: Exception) {
                 Log.e("LocalMoe", "build failed", e)
                 Result.failure(e)
@@ -164,10 +166,15 @@ class StudioViewModel(app: Application) : AndroidViewModel(app) {
             }
             result.onFailure { error ->
                 Log.e("LocalMoe", "build failed UI: ${error.message}", error)
+                val message = if (error.message?.contains("timeout", ignoreCase = true) == true) {
+                    "The local engine timed out. It may be busy or slow; try again in a moment."
+                } else {
+                    error.message ?: "Build failed"
+                }
                 _messages.value += ChatItem(
                     id = UUID.randomUUID().toString(),
                     kind = ChatKind.ERROR,
-                    text = error.message ?: "Build failed"
+                    text = message
                 )
                 _status.value = "Build failed"
             }

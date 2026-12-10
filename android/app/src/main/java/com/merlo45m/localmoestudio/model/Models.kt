@@ -21,8 +21,9 @@ data class BuildResult(
 data class RadarCandidate(
     val id: String,
     val lastModified: String,
-    val downloads: Int,
-    val likes: Int,
+    val createdAt: String,
+    val downloads: Long?,
+    val likes: Long?,
     val sizeMb: Long?,
     val recommendation: String,
     val reason: String
