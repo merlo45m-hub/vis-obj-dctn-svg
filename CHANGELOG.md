@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-10 — Cloud planner failover and session resume
+
+- Added a `cloud_model` planner tool (OpenAI-compatible `/v1/chat/completions`, optional bearer key from `CLOUD_MODEL_API_KEY`), `--provider cloud`, `--cloud-model-url`, and `--no-fallback-local`. When cloud planning fails, the studio records the failure as a warning and runs `local_model` with the same prompt/detections/output format; the manifest shows the failed cloud step, the successful local step, `model_provider: local`, and a `failover` record. `--no-fallback-local` stops with the cloud error.
+- Added `session.json` checkpoints and `--session-id`/`--resume`; completed steps are skipped, a completed session returns the existing manifest with `resumed: true`, and a failed session resumes from the first incomplete step. The test suite is now 48 passing.
+- Real failover smoke: `--provider cloud --cloud-model-url http://127.0.0.1:9/v1/chat/completions` got connection refused, fell back to the phone model, returned `route: detect_3d`, and produced a 3,044-byte SVG and GLB with no errors.
+- Docs: README, `docs/studio-contract.md`, and this changelog updated.
+- Limits: the cloud adapter is OpenAI-compatible and needs a URL/key; resume is checkpoint-based, not multi-turn chat; cloud and local planners may produce different plans or quality.
+
 ## 2026-12-10 — Local model routing: phone llama-server into the studio
 
 - Added a real `local_model` tool to `StudioOrchestrator`. It posts to the phone-hosted `llama-server` `/v1/chat/completions`, asks for a JSON plan with `route`, `svg_prompt`, `output_format`, and `reason`, and feeds the plan back into the SVG prompt and 3D output format. Invalid plans or unsupported routes fail the step; there is no silent fallback.
