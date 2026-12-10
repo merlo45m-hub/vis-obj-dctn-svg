@@ -6,6 +6,8 @@ import android.os.Build
 import android.webkit.WebView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,9 +18,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -41,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -65,6 +70,13 @@ fun LocalMoeTheme(content: @Composable () -> Unit) {
         error = Color(0xFFB3261E)
     )
     MaterialTheme(colorScheme = colors, content = content)
+}
+
+private fun radarColor(recommendation: String): Color = when (recommendation) {
+    "Recommended" -> Color(0xFF2E7D32)
+    "Monitor" -> Color(0xFFB26A00)
+    "Not suitable" -> Color(0xFFB3261E)
+    else -> Color(0xFF5F6368)
 }
 
 @Composable
@@ -361,15 +373,39 @@ fun RadarScreen(viewModel: StudioViewModel, onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(items = candidates, key = { it.id }) { candidate ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    val color = radarColor(candidate.recommendation)
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    ) {
                         Column(modifier = Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(color)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = candidate.recommendation,
+                                    color = color,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    text = "released ${RadarRepository.formatReleaseDate(candidate.createdAt)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Text(candidate.id, style = MaterialTheme.typography.titleSmall)
                             val size = candidate.sizeMb?.toString() ?: "unknown"
                             val downloads = candidate.downloads?.toString() ?: "unknown"
                             val likes = candidate.likes?.toString() ?: "unknown"
-                            val released = RadarRepository.formatReleaseDate(candidate.createdAt)
                             Text(
-                                text = "${candidate.recommendation} · $size MB · downloads $downloads · likes $likes · released $released",
+                                text = "$size MB · downloads $downloads · likes $likes",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             Text(candidate.reason, style = MaterialTheme.typography.bodySmall)

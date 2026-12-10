@@ -141,13 +141,13 @@ class StudioViewModel(app: Application) : AndroidViewModel(app) {
             Log.i("LocalMoe", "build start: $prompt")
             val result = try {
                 withContext(Dispatchers.IO) {
-                    withTimeout(180_000) {
+                    withTimeout(300_000) {
                         StudioEngine.build(getApplication(), prompt, baseHtml)
                     }
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.w("LocalMoe", "build timed out")
-                Result.failure(Exception("Build timed out after 3 minutes. The local engine may be busy or slow; check the status and try again."))
+                Result.failure(Exception("Build timed out after 5 minutes. The local engine may be busy or slow; check the status and try again."))
             } catch (e: Exception) {
                 Log.e("LocalMoe", "build failed", e)
                 Result.failure(e)
@@ -156,10 +156,11 @@ class StudioViewModel(app: Application) : AndroidViewModel(app) {
             result.onSuccess { build ->
                 Log.i("LocalMoe", "build success: ${build.taskId} ${build.filePath}")
                 lastHtml = build.html
+                val warningText = if (build.warnings.isEmpty()) "" else " Note: ${build.warnings.joinToString(" ")}"
                 _messages.value += ChatItem(
                     id = UUID.randomUUID().toString(),
                     kind = ChatKind.ASSISTANT,
-                    text = "Built with ${build.pipeline.joinToString(" → ")} — model: ${build.model}. Open preview to inspect it.",
+                    text = "Built with ${build.pipeline.joinToString(" → ")} — model: ${build.model}. Open preview to inspect it.$warningText",
                     build = build
                 )
                 _status.value = "Ready — preview available"

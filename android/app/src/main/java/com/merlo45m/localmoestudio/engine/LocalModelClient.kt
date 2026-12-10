@@ -53,7 +53,7 @@ object LocalModelClient {
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             connectTimeout = 5000
-            readTimeout = 180000
+            readTimeout = 300000
         }
         connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode

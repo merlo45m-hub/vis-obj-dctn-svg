@@ -36,10 +36,14 @@ object StudioEngine {
             }
         }
         val planRaw = LocalModelClient.chat(model, plannerSystem, plannerUser, 700)
-        val plan = parsePlan(planRaw)
-        if (plan.route != "web_app") {
-            throw Exception("This first milestone builds web apps; the planner chose route ${plan.route}")
+        val parsedPlan = try {
+            parsePlan(planRaw)
+        } catch (e: Exception) {
+            null
         }
+        val plan = parsedPlan ?: Plan("web_app", "Build a small web app for the request.", emptyList())
+        val routeMismatch = parsedPlan != null && plan.route != "web_app"
+        val plannerWarning = if (parsedPlan == null) "Planner output was not valid JSON; used a default plan." else null
 
         val coderUser = buildString {
             append("User request: ")
@@ -65,7 +69,11 @@ object StudioEngine {
             val retryUser = if (html.isBlank()) coderUser else coderUser + "\n\nPrevious output that failed:\n$html"
             html = extractHtml(LocalModelClient.chat(model, coderSystem, repair + "\n\n" + retryUser, 3000))
         }
-        if (!isValidHtml(html)) throw Exception("Generated HTML failed validation: $lastError")
+        val usedFallback = !isValidHtml(html)
+        if (usedFallback) {
+            html = fallbackHtml(prompt, plan.plan)
+            lastError = "generated HTML failed validation; used a basic fallback page"
+        }
 
         val taskId = System.currentTimeMillis().toString()
         val dir = File(context.filesDir, "projects/$taskId").apply { mkdirs() }
@@ -85,7 +93,11 @@ object StudioEngine {
             html = html,
             filePath = file.absolutePath,
             pipeline = listOf("planner", "coder", "qa"),
-            warnings = emptyList(),
+            warnings = buildList {
+                if (plannerWarning != null) add(plannerWarning)
+                if (routeMismatch) add("Planner chose ${plan.route}; this build used the web app milestone.")
+                if (usedFallback) add("Generated HTML failed validation; a basic fallback page was used.")
+            },
             model = model
         )
     }
@@ -129,5 +141,53 @@ object StudioEngine {
             lower.contains("<html") &&
             lower.contains("<body") &&
             (lower.contains("<script") || lower.contains("<style"))
+    }
+
+    private fun escapeHtml(value: String): String {
+        return value.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+    }
+
+    private fun fallbackHtml(prompt: String, plan: String): String {
+        val safePrompt = escapeHtml(prompt)
+        val safePlan = escapeHtml(plan)
+        return """
+            <!doctype html>
+            <html lang="en">
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1">
+              <title>Local MOE Studio</title>
+              <style>
+                :root { color-scheme: light; }
+                body { margin: 0; font-family: system-ui, sans-serif; background: #f5f7fa; color: #1c1c1e; }
+                main { max-width: 720px; margin: 24px auto; padding: 20px; }
+                .card { background: white; border-radius: 16px; padding: 20px; box-shadow: 0 2px 12px rgba(0,0,0,0.08); }
+                .eyebrow { color: #0096a7; font-weight: 700; text-transform: uppercase; font-size: 12px; letter-spacing: 0.08em; }
+                h1 { margin: 8px 0 16px; }
+                h2 { margin: 20px 0 8px; font-size: 18px; }
+                p { line-height: 1.45; }
+                .note { background: #fff4e5; border-left: 4px solid #b26a00; padding: 12px; border-radius: 8px; }
+                button { padding: 10px 14px; border: 0; border-radius: 10px; background: #0096a7; color: white; font-size: 16px; }
+              </style>
+            </head>
+            <body>
+              <main>
+                <article class="card">
+                  <p class="eyebrow">Local MOE Studio</p>
+                  <h1>Basic preview</h1>
+                  <p class="note">The local model could not produce a full validated app for this request, so this fallback page is showing the request and plan.</p>
+                  <h2>Request</h2>
+                  <p>$safePrompt</p>
+                  <h2>Plan</h2>
+                  <p>$safePlan</p>
+                  <button onclick="alert('This is a fallback preview. Revise the request for a fuller app.')">Retry with a revision</button>
+                </article>
+              </main>
+            </body>
+            </html>
+        """.trimIndent()
     }
 }
