@@ -12,7 +12,7 @@ import tempfile
 import subprocess
 import os
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 
 import numpy as np
 
@@ -333,7 +333,9 @@ def _run_triposr_cli(input_path: str, output_dir: str, num_views: int = 4) -> Op
 
 
 async def convert_2d_to_3d(input_path: str, output_format: str = "glb",
-                          num_views: int = 4, config: Optional[Dict] = None) -> Dict[str, Any]:
+                          num_views: int = 4, config: Optional[Dict] = None,
+                          backend: str = "auto",
+                          detections: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """
     Convert 2D image/SVG to 3D model.
 
@@ -342,6 +344,9 @@ async def convert_2d_to_3d(input_path: str, output_format: str = "glb",
         output_format: "glb", "obj", or "ply"
         num_views: Number of views for reconstruction
         config: Optional configuration with model_dir, device, model_type (triposr/triposplat)
+        backend: "auto" (scutta when available), "scutta" (code-based CSG), or a
+            tripo backend name to force reconstruction
+        detections: Optional pre-computed detections; when omitted, scutta runs detection
 
     Returns:
         Dict with output path and metadata
@@ -350,6 +355,40 @@ async def convert_2d_to_3d(input_path: str, output_format: str = "glb",
         input_path = Path(input_path)
         if not input_path.exists():
             return {"success": False, "error": f"Input not found: {input_path}"}
+
+        backend = (backend or "auto").lower()
+
+        if backend in ("auto", "scutta"):
+            from to3d.scutta import convert_detections_to_3d, scutta_available
+
+            use_scutta = backend == "scutta" or scutta_available()
+            if use_scutta:
+                det_source = input_path
+                if input_path.suffix.lower() == ".svg":
+                    png_path = await _svg_to_png(input_path)
+                    if not png_path:
+                        return {"success": False, "error": "Failed to convert SVG to PNG for detection"}
+                    det_source = Path(png_path)
+
+                if detections is None:
+                    from detection.detector import detect_objects
+
+                    det_result = await detect_objects(str(det_source))
+                    if not det_result.get("success"):
+                        return {"success": False, "error": f"detection failed: {det_result.get('error')}"}
+                    detections = det_result.get("detections") or []
+
+                if not detections:
+                    return {"success": False, "error": "No detections; the code-based 3D backend needs at least one detected region"}
+
+                result = convert_detections_to_3d(
+                    detections,
+                    output_format=output_format,
+                    output_dir="output/3d",
+                    stem=input_path.stem,
+                )
+                result["input_path"] = str(input_path)
+                return result
 
         output_dir = Path("output/3d")
         output_dir.mkdir(parents=True, exist_ok=True)

@@ -47,26 +47,25 @@ else
     sed -n '1,10p' "$TMP/pipe3d.log"
 fi
 
-# 4. Pipeline with 3D must fail loudly, not claim success
-if "$PY" main.py pipeline test_image.jpg > "$TMP/pipe3don.log" 2>&1; then
-    bad "pipeline with 3D reported success but 3D is a stub"
+# 4. Pipeline with 3D must produce a real artifact, not a fake green
+if "$PY" main.py pipeline test_image.jpg > "$TMP/pipe3don.log" 2>&1 && grep -q "3D Model:" "$TMP/pipe3don.log"; then
+    pass "pipeline with 3D produces a mesh"
 else
-    if grep -qi "3D" "$TMP/pipe3don.log"; then
-        pass "pipeline with 3D fails loudly"
-    else
-        bad "pipeline with 3D failed without a 3D error"
-    fi
+    bad "pipeline with 3D failed or produced no 3D artifact"
+    sed -n '1,10p' "$TMP/pipe3don.log"
 fi
 
-# 5. Direct 3D must not silently produce a file
-if "$PY" main.py to3d test_image.jpg --format glb > "$TMP/to3d.log" 2>&1; then
-    if ls output/3d/*_3d.glb >/dev/null 2>&1; then
-        bad "to3d claimed success without output"
-    else
-        bad "to3d exited 0 without a mesh"
-    fi
+# 5. Direct 3D: scutta must produce a real mesh; tripo stays a loud stub
+if "$PY" main.py to3d test_image.jpg --backend scutta --format glb > "$TMP/to3d.log" 2>&1 && ls output/3d/test_image_scutta.glb >/dev/null 2>&1; then
+    pass "to3d scutta produces a mesh"
 else
-    pass "to3d reports failure (stub not faking success)"
+    bad "to3d scutta failed"
+    sed -n '1,10p' "$TMP/to3d.log"
+fi
+if "$PY" main.py to3d test_image.jpg --backend triposplat --format glb > "$TMP/to3d_tripo.log" 2>&1; then
+    bad "to3d tripo claimed success but the reconstruction backend is a stub"
+else
+    pass "to3d tripo still fails loudly"
 fi
 
 if [ $fail -eq 0 ]; then

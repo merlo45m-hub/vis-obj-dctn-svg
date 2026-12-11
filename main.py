@@ -94,7 +94,8 @@ async def run_to3d(args):
     """Run 2D→3D conversion only."""
     from to3d import convert_2d_to_3d
 
-    result = await convert_2d_to_3d(args.input, output_format=args.format, num_views=args.views)
+    result = await convert_2d_to_3d(args.input, output_format=args.format, num_views=args.views,
+                                   backend=args.backend)
 
     if result["success"]:
         print(f"3D model saved to: {result['output_path']}")
@@ -220,6 +221,8 @@ def main():
     to3d_parser.add_argument("input", help="Input image/SVG path")
     to3d_parser.add_argument("--format", choices=["glb", "obj", "ply"], default="glb")
     to3d_parser.add_argument("--views", type=int, default=4)
+    to3d_parser.add_argument("--backend", choices=["auto", "scutta", "triposr", "triposplat"], default="auto",
+                            help="3D backend: auto (scutta when available), scutta (code-based CSG), or tripo reconstruction")
 
     # Memory
     mem_parser = subparsers.add_parser("memory", help="Query or store memory")

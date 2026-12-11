@@ -161,7 +161,7 @@ class VisualOrchestrator:
 
         self.tool_registry.register(Tool(
             name="convert_2d_to_3d",
-            description="Convert 2D image/SVG to 3D model using TripoSR",
+            description="Convert 2D image/SVG to 3D model (scutta code-based CSG by default; Tripo reconstruction opt-in)",
             function=convert_2d_to_3d,
             parameters={
                 "type": "object",
@@ -169,6 +169,9 @@ class VisualOrchestrator:
                     "input_path": {"type": "string", "description": "Path to 2D image or SVG"},
                     "output_format": {"type": "string", "enum": ["glb", "obj", "ply"], "default": "glb"},
                     "num_views": {"type": "integer", "default": 4},
+                    "backend": {"type": "string", "enum": ["auto", "scutta", "triposr", "triposplat"], "default": "auto",
+                                "description": "scutta = code-based watertight CSG; triposr/triposplat = reconstruction"},
+                    "detections": {"type": "array", "description": "Optional pre-computed detections; when omitted, scutta detects from the input"},
                 },
                 "required": ["input_path"],
             },
@@ -327,6 +330,8 @@ class VisualOrchestrator:
                     "input_path": svg_path,
                     "output_format": "glb",
                     "num_views": 4,
+                    "backend": "auto",
+                    "detections": detections,
                 })
                 if to3d_result.success:
                     intermediate["to3d"] = to3d_result.data
