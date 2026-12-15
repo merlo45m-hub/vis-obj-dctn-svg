@@ -330,7 +330,7 @@ def _get_memory(config: Optional[Dict] = None):
             logger.warning(f"Failed to load reranker: {e}")
 
         try:
-            parser_path = config.get("models", {}).get("parser", {}).get("path", "models/nemotron-3.5-parse.Q4_K_M.gguf") if config else "models/nemotron-3.5-parse.Q4_K_M.gguf"
+            parser_path = config.get("models", {}).get("parser", {}).get("path", "models/nemotron-parse-f16.gguf") if config else "models/nemotron-parse-f16.gguf"
             if Path(parser_path).exists():
                 _parser = ParserModel(parser_path, device="cpu")
         except Exception as e:

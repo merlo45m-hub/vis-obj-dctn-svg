@@ -1,5 +1,5 @@
 """
-SVG Generator Ensemble - Ultimate SVG Metal + ERNIE Unlimited SVG
+SVG Generator Ensemble
 Uses llama.cpp for GGUF model inference.
 """
 
@@ -186,21 +186,15 @@ def _get_ensemble(config: Optional[Dict] = None) -> SVGGeneratorEnsemble:
 
         generators = []
 
-        # Default configs for the two models
+        # Default fallback matches config/models.yaml active text-to-SVG model
         model_configs = [
             {
-                "name": "ultimate_svg_metal",
-                "path": "models/ultimate-svg-metal-0.5b.Q4_K_M.gguf",
+                "name": "svg_code_generator",
+                "path": "models/svg-code-generator.Q4_K_M.gguf",
                 "context_length": 4096,
-                "temperature": 0.7,
+                "temperature": 0.2,
                 "top_p": 0.9,
-            },
-            {
-                "name": "ernie_unlimited_svg",
-                "path": "models/ernie-unlimited-svg-0.5b.Q4_K_M.gguf",
-                "context_length": 4096,
-                "temperature": 0.7,
-                "top_p": 0.9,
+                "prompt_style": "completion",
             },
         ]
 
@@ -231,6 +225,21 @@ def _get_ensemble(config: Optional[Dict] = None) -> SVGGeneratorEnsemble:
     return _ensemble
 
 
+def _resolve_models_config(config: Optional[Dict]) -> Dict:
+    """Load config/models.yaml when callers pass config=None."""
+    if config is not None:
+        return config
+    try:
+        from config import load_config
+        loaded = load_config()
+        resolved = loaded.get("models", loaded)
+        if "svg_generators" not in resolved and "svg_generators" in loaded:
+            return loaded
+        return resolved
+    except Exception:
+        return {}
+
+
 async def generate_svg(prompt: str, style: str = "auto", width: int = 512,
                        height: int = 512, config: Optional[Dict] = None) -> Dict[str, Any]:
     """
@@ -246,16 +255,8 @@ async def generate_svg(prompt: str, style: str = "auto", width: int = 512,
     Returns:
         Dict with SVG content and metadata
     """
-    if config is None:
-        try:
-            from config import load_config
-            loaded = load_config()
-            config = loaded.get("models", loaded)
-            if "svg_generators" not in config and "svg_generators" in loaded:
-                config = loaded
-        except Exception:
-            config = {}
     try:
+        config = _resolve_models_config(config)
         ensemble = _get_ensemble(config)
 
         if style == "metal":
@@ -299,6 +300,7 @@ async def refine_svg(svg_content: str, instructions: str, config: Optional[Dict]
         Dict with refined SVG
     """
     try:
+        config = _resolve_models_config(config)
         ensemble = _get_ensemble(config)
 
         # Build refinement prompt
