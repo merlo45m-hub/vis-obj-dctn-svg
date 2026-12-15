@@ -6,12 +6,11 @@ Downloads all required models for vis-obj-dctn-svg.
 
 import argparse
 import hashlib
-import os
+import shutil
 import sys
 from pathlib import Path
 from urllib.request import urlopen, Request
 from urllib.error import URLError
-import yaml
 
 # Model definitions with URLs and expected SHA256
 MODELS = {
@@ -25,6 +24,7 @@ MODELS = {
     "triposplat_onnx": {
         "url": "https://huggingface.co/cyburn/TripoSplat-flow-ONNX-fp16",
         "sha256": "183c23b5d6df833515cf8de5e4a256f67eee85af84c5d7a5a2186e94a1eb6df5",
+        "verify_target": "triposplat_flow.onnx.data",
         "category": "critical",
         "description": "TripoSplat 2D→3D flow-matching model (folder: triposplat_flow.onnx + triposplat_flow.onnx.data; sha256 is the .data file)",
         "is_folder": True,
@@ -74,18 +74,31 @@ MODELS = {
 }
 
 
+def _sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
+    """Compute SHA256 digest in fixed-size chunks to avoid loading large weights into RAM."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while True:
+            chunk = handle.read(chunk_size)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def download_file(url: str, dest: Path, expected_sha256: str = None) -> bool:
-    """Download a file with progress and optional checksum verification."""
+    """Download a file to a staging path, verify checksum, and atomically rename."""
+    tmp_dest = dest.with_name(f".{dest.name}.part")
     try:
         print(f"Downloading {dest.name}...")
         req = Request(url, headers={"User-Agent": "vis-obj-dctn-svg/0.1"})
 
-        with urlopen(req) as response:
+        with urlopen(req, timeout=60) as response:
             total_size = int(response.headers.get("Content-Length", 0))
             downloaded = 0
-            chunk_size = 8192
+            chunk_size = 65536
 
-            with open(dest, "wb") as f:
+            with open(tmp_dest, "wb") as f:
                 while True:
                     chunk = response.read(chunk_size)
                     if not chunk:
@@ -99,25 +112,36 @@ def download_file(url: str, dest: Path, expected_sha256: str = None) -> bool:
         print()  # Newline after progress
 
         # Verify checksum if provided
+        if expected_sha256 == "placeholder":
+            print("  WARNING: no checksum verification for this download")
         if expected_sha256 and expected_sha256 != "placeholder":
-            actual = hashlib.sha256(dest.read_bytes()).hexdigest()
+            actual = _sha256_file(tmp_dest)
             if actual != expected_sha256:
-                print(f"  WARNING: Checksum mismatch! Expected {expected_sha256}, got {actual}")
+                print(f"  ERROR: Checksum mismatch! Expected {expected_sha256}, got {actual}")
+                tmp_dest.unlink(missing_ok=True)
                 return False
 
+        tmp_dest.replace(dest)
         print(f"  Saved to {dest}")
         return True
 
     except URLError as e:
+        tmp_dest.unlink(missing_ok=True)
         print(f"  ERROR: Failed to download {url}: {e}")
         return False
     except Exception as e:
+        tmp_dest.unlink(missing_ok=True)
         print(f"  ERROR: {e}")
         return False
 
 
-def download_folder(url: str, dest: Path) -> bool:
-    """Download a folder from Hugging Face (using git clone)."""
+def download_folder(
+    url: str,
+    dest: Path,
+    expected_sha256: str = None,
+    verify_target: str = None,
+) -> bool:
+    """Download a folder from Hugging Face (using git clone) and verify target checksum."""
     import subprocess
     try:
         print(f"Cloning {dest.name} from {url}...")
@@ -125,13 +149,27 @@ def download_folder(url: str, dest: Path) -> bool:
             ["git", "clone", url, str(dest)],
             capture_output=True, text=True
         )
-        if result.returncode == 0:
-            print(f"  Cloned to {dest}")
-            return True
-        else:
+        if result.returncode != 0:
             print(f"  ERROR: {result.stderr}")
+            shutil.rmtree(dest, ignore_errors=True)
             return False
+
+        if expected_sha256 and expected_sha256 != "placeholder":
+            target = dest / verify_target if verify_target else None
+            if not target or not target.exists():
+                print(f"  ERROR: Missing verification target in {dest}: {verify_target}")
+                shutil.rmtree(dest, ignore_errors=True)
+                return False
+            actual = _sha256_file(target)
+            if actual != expected_sha256:
+                print(f"  ERROR: Checksum mismatch on {target}! Expected {expected_sha256}, got {actual}")
+                shutil.rmtree(dest, ignore_errors=True)
+                return False
+
+        print(f"  Cloned to {dest}")
+        return True
     except Exception as e:
+        shutil.rmtree(dest, ignore_errors=True)
         print(f"  ERROR: {e}")
         return False
 
@@ -142,6 +180,7 @@ def main():
     parser.add_argument("--category", choices=["critical", "high", "optional", "all"], default="critical")
     parser.add_argument("--list", action="store_true", help="List available models")
     parser.add_argument("--verify", action="store_true", help="Verify existing models")
+    parser.add_argument("--allow-unverified", action="store_true", help="Download models without a verifiable SHA256 (not recommended)")
     args = parser.parse_args()
 
     models_dir = Path(args.models_dir)
@@ -155,18 +194,28 @@ def main():
 
     if args.verify:
         print("Verifying existing models...")
+        verify_failures = 0
         for name, info in MODELS.items():
             path = models_dir / name
+            target = (path / info["verify_target"]) if info.get("is_folder") and info.get("verify_target") else path
             if path.exists():
-                if info.get("sha256") and info["sha256"] != "placeholder" and not info.get("is_folder"):
-                    actual = hashlib.sha256(path.read_bytes()).hexdigest()
-                    status = "OK" if actual == info["sha256"] else "MISMATCH"
-                    print(f"  {name}: {status}")
+                if info.get("sha256") and info["sha256"] != "placeholder":
+                    if not target.exists():
+                        print(f"  {name}: MISSING target {target.name}")
+                        verify_failures += 1
+                    else:
+                        actual = _sha256_file(target)
+                        if actual == info["sha256"]:
+                            print(f"  {name}: OK")
+                        else:
+                            print(f"  {name}: MISMATCH")
+                            verify_failures += 1
                 else:
                     print(f"  {name}: EXISTS (no checksum)")
             else:
                 print(f"  {name}: MISSING")
-        return
+                verify_failures += 1
+        return 1 if verify_failures else 0
 
     # Filter models by category
     if args.category == "all":
@@ -187,13 +236,26 @@ def main():
             success += 1
             continue
 
+        expected_sha = info.get("sha256")
+        if not expected_sha or expected_sha == "placeholder":
+            if not args.allow_unverified:
+                print(f"  {name}: SKIPPED (no verifiable SHA256; use --allow-unverified to override)")
+                failed += 1
+                continue
+            print(f"  {name}: WARNING downloading without a checksum (--allow-unverified)")
+
         if info.get("is_folder"):
-            if download_folder(info["url"], dest):
+            if download_folder(
+                info["url"],
+                dest,
+                expected_sha256=expected_sha,
+                verify_target=info.get("verify_target"),
+            ):
                 success += 1
             else:
                 failed += 1
         else:
-            if download_file(info["url"], dest, info.get("sha256")):
+            if download_file(info["url"], dest, expected_sha):
                 success += 1
             else:
                 failed += 1

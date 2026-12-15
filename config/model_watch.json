@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "pinned": [
+    {
+      "id": "detector",
+      "category": "detection",
+      "source": "github",
+      "repo": "THU-MIG/yolov10",
+      "asset": "yolov10n.onnx",
+      "local_path": "models/yolov10n.onnx",
+      "note": "GitHub release; local model is 9,386,466 bytes"
+    },
+    {
+      "id": "tripo-fp16-fresh",
+      "category": "reconstruction",
+      "source": "huggingface",
+      "repo_id": "fastforks/triposr-fp16",
+      "revision": "main",
+      "local_path": null,
+      "note": "Fresh TripoSR fp16 alternative; released 2026-12-08; ~0.84GB repo; not downloaded"
+    },
+    {
+      "id": "inkling",
+      "category": "llm",
+      "source": "huggingface",
+      "repo_id": "harness-hub/Inkling-2-Mini-pi-adapted-GGUF",
+      "revision": "main",
+      "local_path": "models/inkling-2-mini-pi-adapted.Q4_K_M.gguf",
+      "note": "Config source"
+    },
+    {
+      "id": "inkling-unsloth",
+      "category": "llm",
+      "source": "huggingface",
+      "repo_id": "unsloth/Inkling-2-Mini-GGUF",
+      "revision": "main",
+      "local_path": null,
+      "note": "Download-script alternate source"
+    },
+    {
+      "id": "ultimate-svg",
+      "category": "svg_generation",
+      "source": "huggingface",
+      "repo_id": null,
+      "revision": "main",
+      "local_path": "models/ultimate-svg-metal-0.5b.Q4_K_M.gguf",
+      "note": "Source unknown; not found on HF in the download script comments"
+    },
+    {
+      "id": "ernie-svg",
+      "category": "svg_generation",
+      "source": "huggingface",
+      "repo_id": "Xylolabs/Unlimited-SVG-GGUF",
+      "revision": "main",
+      "local_path": "models/ernie-unlimited-svg-0.5b.Q4_K_M.gguf",
+      "note": "Download-script source"
+    },
+    {
+      "id": "bge-reranker-onnx-fresh",
+      "category": "reranker",
+      "source": "huggingface",
+      "repo_id": "JLCorchero/bge-reranker-v2-m3-onnx-int8",
+      "revision": "main",
+      "local_path": null,
+      "note": "Fresh BGE reranker v2-m3 ONNX int8; released 2026-12-07; ~1.36GB repo; not downloaded"
+    },
+    {
+      "id": "nemotron-rerank-onnx",
+      "category": "reranker",
+      "source": "huggingface",
+      "repo_id": "christianengel/Nemotron-3.5-Rerank-1B-ONNX",
+      "revision": "main",
+      "local_path": null,
+      "note": "Public ONNX alternative from the download script"
+    },
+    {
+      "id": "nemotron-parse",
+      "category": "parser",
+      "source": "huggingface",
+      "repo_id": "NVIDIA/Nemotron-3.5-Parse",
+      "revision": "main",
+      "local_path": "models/nemotron-3.5-parse.Q4_K_M.gguf",
+      "note": "Q4_K_M may not exist; report file availability"
+    },
+    {
+      "id": "qwen-embed",
+      "category": "embedding",
+      "source": "huggingface",
+      "repo_id": "Qwen/Qwen3-Embedding-0.6B",
+      "revision": "main",
+      "local_path": "models/qwen3-embedding-0.6b.onnx",
+      "note": "Safetensors only in the checked repo; ONNX conversion needed"
+    },
+    {
+      "id": "hn-voice-en-indian-fresh",
+      "category": "tts",
+      "source": "huggingface",
+      "repo_id": "hereandnowai/hn-voice-indian-english",
+      "revision": "main",
+      "local_path": null,
+      "note": "Fresh Indian-English voice/TTS model; released 2026-12-04; ~0.14GB repo; not downloaded"
+    },
+    {
+      "id": "gigaam-asr",
+      "category": "asr",
+      "source": "huggingface",
+      "repo_id": "ai-sage/GigaAM-v4",
+      "revision": "main",
+      "local_path": "models/gigaam-v4.onnx",
+      "note": "Safetensors only in the checked repo; ONNX conversion needed"
+    },
+    {
+      "id": "qwen-audio",
+      "category": "audio_understanding",
+      "source": "huggingface",
+      "repo_id": "FunAudioLLM/Qwen-Audio-3.1-Jev-Tiny-Speech-Commands",
+      "revision": "main",
+      "local_path": "models/qwen-audio-3.1-tiny.Q4_K_M.gguf",
+      "note": "Config source"
+    },
+    {
+      "id": "qwen-audio-gguf",
+      "category": "audio_understanding",
+      "source": "huggingface",
+      "repo_id": "MarcoGiacobbe99/Qwen-Audio-3.1-Jev-GGUF",
+      "revision": "main",
+      "local_path": null,
+      "note": "Download-script GGUF alternate"
+    }
+  ],
+  "discover": [
+    {"category": "detection", "query": "object detection onnx", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "svg_generation", "query": "svg", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "reconstruction", "query": "image to 3d", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "llm", "query": "small language model", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "embedding", "query": "embedding onnx", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "reranker", "query": "reranker onnx", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "parser", "query": "document parsing", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "tts", "query": "text-to-speech", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5, "pipeline_contains": "text-to-speech"},
+    {"category": "asr", "query": "speech recognition", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5, "pipeline_contains": "automatic-speech-recognition"},
+    {"category": "audio_understanding", "query": "audio understanding", "limit": 3, "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "llm", "query": "small language model mobile", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "tts", "query": "text-to-speech mobile", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5, "pipeline_contains": "text-to-speech"},
+    {"category": "asr", "query": "speech recognition mobile", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5, "pipeline_contains": "automatic-speech-recognition"},
+    {"category": "audio_understanding", "query": "audio understanding mobile", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "detection", "query": "object detection onnx mobile", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "reconstruction", "query": "image to 3d small", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "svg_generation", "query": "svg generation", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "embedding", "query": "embedding onnx mobile", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "reranker", "query": "reranker onnx", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5},
+    {"category": "parser", "query": "document parsing mobile", "limit": 5, "sort": "createdAt", "direction": "-1", "max_params_b": 1.0, "max_storage_gb": 1.5}
+  ]
+}

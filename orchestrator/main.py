@@ -3,7 +3,6 @@ Visual Orchestrator - Main pipeline coordinator
 Routes tasks between detection, SVG generation, 2D→3D, memory, and audio layers.
 """
 
-import asyncio
 import json
 import logging
 import re
@@ -12,9 +11,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 import xml.etree.ElementTree as ET
-from typing import Any, Dict, List, Optional, Callable, Awaitable
-
-import yaml
+from typing import Any, Dict, List, Optional
 
 try:
     from llama_cpp import Llama
@@ -124,6 +121,7 @@ class VisualOrchestrator:
                     "image_path": {"type": "string", "description": "Path to input image"},
                     "confidence": {"type": "number", "default": 0.3},
                     "max_detections": {"type": "integer", "default": 10},
+                    "config": {"type": "object", "description": "Optional detector model configuration"},
                 },
                 "required": ["image_path"],
             },
@@ -244,7 +242,7 @@ class VisualOrchestrator:
                         "audio_path": {"type": "string", "description": "Path to audio file"},
                         "question": {"type": "string", "description": "Question about audio"},
                     },
-                    "required": ["audio_path"],
+                    "required": ["audio_path", "question"],
                 },
             ))
 
@@ -256,8 +254,9 @@ class VisualOrchestrator:
         task_id = str(uuid.uuid4())[:8]
         logger.info(f"Starting pipeline {task_id} for {image_path}")
 
-        enable_3d = enable_3d if enable_3d is not None else self.config["pipeline"].get("enable_3d", True)
-        enable_memory = enable_memory if enable_memory is not None else self.config["pipeline"].get("enable_memory", True)
+        pipeline_cfg = self.config.get("pipeline", {})
+        enable_3d = enable_3d if enable_3d is not None else pipeline_cfg.get("enable_3d", True)
+        enable_memory = enable_memory if enable_memory is not None else pipeline_cfg.get("enable_memory", True)
 
         intermediate = {}
         final_data = {}
@@ -268,8 +267,8 @@ class VisualOrchestrator:
             det_config = self.config.get("models", {}).get("detector", {})
             det_result = await self.tool_registry.execute("detect_objects", {
                 "image_path": image_path,
-                "confidence": self.config["pipeline"].get("default_confidence", 0.3),
-                "max_detections": self.config["pipeline"].get("max_detections", 10),
+                "confidence": pipeline_cfg.get("default_confidence", 0.3),
+                "max_detections": pipeline_cfg.get("max_detections", 10),
                 "config": det_config,
             })
             if not det_result.success:
@@ -305,7 +304,7 @@ class VisualOrchestrator:
             # without 3D. The 3D stage reuses this path.
             svg_path = f"tmp/pipeline_{task_id}.svg"
             Path(svg_path).parent.mkdir(parents=True, exist_ok=True)
-            Path(svg_path).write_text(svg_content)
+            Path(svg_path).write_text(svg_content, encoding="utf-8")
 
             # The contract is a valid SVG, not well-formed-looking text. Fail
             # loudly (like the 3D stage) instead of saving an unusable file.
@@ -422,7 +421,7 @@ class VisualOrchestrator:
         """
         if self._llm is None:
             tools = self.get_available_tools()
-            return f"Orchestrator LLM not available. Available tools: {[t['name'] for t in tools]}\nMessage: {message}"
+            return f"Orchestrator LLM not available. Available tools: {[t['function']['name'] for t in tools]}\nMessage: {message}"
 
         # Build system prompt with tool descriptions - explicit TOOL_CALL format
         tools = self.get_available_tools()
@@ -490,28 +489,30 @@ After tool results are returned, provide a final response to the user."""
     async def _handle_tool_calls_phi3(self, text: str, messages: List[Dict]) -> str:
         """Parse and execute tool calls from TOOL_CALL format LLM response."""
         logger.debug(f"Handling tool calls from text: {repr(text[:200])}")
-        # Extract tool calls in TOOL_CALL format: TOOL_CALL: {json}
-        # Use greedy match to capture full JSON including nested braces
-        tool_call_pattern = r'TOOL_CALL:\s*(\{.*\})'
-        tool_calls = re.findall(tool_call_pattern, text, re.DOTALL)
-        logger.debug(f"Found tool calls: {tool_calls}")
-
-        for call_str in tool_calls:
+        decoder = json.JSONDecoder()
+        for match in re.finditer(r'TOOL_CALL:\s*', text):
+            tool_name = None
+            raw_slice = text[match.end():]
             try:
-                call = json.loads(call_str)
+                call, _ = decoder.raw_decode(raw_slice)
+                if not isinstance(call, dict):
+                    raise ValueError("Tool call payload must be a JSON object")
                 tool_name = call.get("name")
                 arguments = call.get("arguments", {})
+                if not isinstance(tool_name, str) or not tool_name:
+                    raise ValueError("Tool call missing string 'name'")
+                if not isinstance(arguments, dict):
+                    raise ValueError("Tool call 'arguments' must be an object")
 
                 logger.info(f"Executing tool: {tool_name} with args: {arguments}")
                 result = await self.tool_registry.execute(tool_name, arguments)
                 logger.info(f"Tool result: success={result.success}, data={result.data}")
 
-                # Add tool result to messages as user message (Phi-3 style)
                 tool_result = result.data if result.success else {"error": result.error}
                 messages.append({"role": "user", "content": f"Tool result ({tool_name}): {json.dumps(tool_result)}"})
 
             except json.JSONDecodeError:
-                logger.warning(f"Failed to parse tool call: {call_str}")
+                logger.warning(f"Failed to parse tool call: {raw_slice[:200]}")
             except Exception as e:
                 logger.error(f"Tool execution failed: {e}")
                 messages.append({"role": "user", "content": f"Tool error ({tool_name}): {str(e)}"})

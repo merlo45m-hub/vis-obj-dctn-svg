@@ -136,6 +136,9 @@ async def run_pipeline_via_mcp(
             svg_content = svg_result["output"]
         results["svg"] = svg_content
 
+        if not svg_content:
+            raise RuntimeError("SVG generation returned empty content")
+
         # Step 3: Optional 2D→3D (Shroot - TripoSR)
         if enable_3d and use_shroot:
             print("Step 3: 2D→3D Conversion (Shroot)...")
@@ -169,7 +172,7 @@ async def main():
     parser = argparse.ArgumentParser(description="Run vis-obj-dctn-svg pipeline via MagicDesk MCP")
     parser.add_argument("image", help="Input image path (Android filesystem)")
     parser.add_argument("--prompt", default="", help="Additional prompt for SVG")
-    parser.add_argument("--3d", action="store_true", help="Enable 2D→3D conversion")
+    parser.add_argument("--3d", action="store_true", dest="enable_3d", help="Enable 2D→3D conversion")
     parser.add_argument("--memory", action="store_true", default=True, help="Enable memory storage")
     parser.add_argument("--termux-only", action="store_true", help="Run everything in Termux (no Shroot)")
 
@@ -178,7 +181,7 @@ async def main():
     result = await run_pipeline_via_mcp(
         image_path=args.image,
         prompt=args.prompt,
-        enable_3d=args.3d,
+        enable_3d=args.enable_3d,
         enable_memory=args.memory,
         use_shroot=not args.termux_only,
     )

@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 
+from .template import generate_template_svg
+
 try:
     from llama_cpp import Llama
     LLAMA_CPP_AVAILABLE = True
@@ -232,16 +234,27 @@ def _resolve_models_config(config: Optional[Dict]) -> Dict:
     try:
         from config import load_config
         loaded = load_config()
-        resolved = loaded.get("models", loaded)
-        if "svg_generators" not in resolved and "svg_generators" in loaded:
+        resolved = loaded.get("models") or loaded
+        if isinstance(resolved, dict) and "svg_generators" not in resolved and "svg_generators" in loaded:
             return loaded
-        return resolved
-    except Exception:
+        return resolved if isinstance(resolved, dict) else {}
+    except Exception as exc:
+        logger.warning("Failed to load model config: %s", exc)
         return {}
 
 
+def _require_non_empty_svg(svg: Optional[str]) -> str:
+    """Ensure generated SVG text is non-empty before returning success."""
+    if not svg or len(svg.strip()) < 50:
+        raise RuntimeError("SVG generator returned empty output")
+    return svg
+
+
 async def generate_svg(prompt: str, style: str = "auto", width: int = 512,
-                       height: int = 512, config: Optional[Dict] = None) -> Dict[str, Any]:
+                       height: int = 512, config: Optional[Dict] = None,
+                       detections: Optional[List[Dict[str, Any]]] = None,
+                       source_width: float = 512,
+                       source_height: float = 512) -> Dict[str, Any]:
     """
     Generate SVG from prompt using ensemble.
 
@@ -263,28 +276,39 @@ async def generate_svg(prompt: str, style: str = "auto", width: int = 512,
             # Use only metal generator
             metal_gen = next((g for g in ensemble.generators if "metal" in g.name.lower()), None)
             if metal_gen:
-                svg = metal_gen.generate(prompt, width, height)
-                return {"success": True, "svg": svg, "generator": "ultimate_svg_metal", "quality": 0.8}
+                svg = _require_non_empty_svg(metal_gen.generate(prompt, width, height))
+                return {"success": True, "svg": svg, "generator": metal_gen.name, "quality": ensemble._assess_quality(svg)}
         elif style == "unlimited":
             # Use only unlimited generator
             unlimited_gen = next((g for g in ensemble.generators if "unlimited" in g.name.lower()), None)
             if unlimited_gen:
-                svg = unlimited_gen.generate(prompt, width, height)
-                return {"success": True, "svg": svg, "generator": "ernie_unlimited_svg", "quality": 0.8}
+                svg = _require_non_empty_svg(unlimited_gen.generate(prompt, width, height))
+                return {"success": True, "svg": svg, "generator": unlimited_gen.name, "quality": ensemble._assess_quality(svg)}
 
         # Auto: use ensemble
         result = ensemble.generate(prompt, width, height, strategy="weighted")
+        svg = _require_non_empty_svg(result.get("svg"))
         return {
             "success": True,
-            "svg": result["svg"],
+            "svg": svg,
             "generator": result["generator"],
             "quality": result["quality"],
             "all_results": result["all_results"],
         }
 
     except Exception as e:
-        logger.exception("SVG generation failed")
-        return {"success": False, "error": str(e), "svg": ""}
+        logger.warning("SVG model unavailable or failed; using template: %s", e)
+        fallback = generate_template_svg(
+            prompt,
+            detections=detections,
+            width=width,
+            height=height,
+            style=style,
+            source_width=source_width,
+            source_height=source_height,
+        )
+        fallback["model_error"] = str(e)
+        return fallback
 
 
 async def refine_svg(svg_content: str, instructions: str, config: Optional[Dict] = None) -> Dict[str, Any]:
@@ -314,9 +338,10 @@ Instructions: {instructions}
 Provide the complete refined SVG:"""
 
         result = ensemble.generate(prompt, strategy="best_quality")
+        svg = _require_non_empty_svg(result.get("svg"))
         return {
             "success": True,
-            "svg": result["svg"],
+            "svg": svg,
             "generator": result["generator"],
             "quality": result["quality"],
         }

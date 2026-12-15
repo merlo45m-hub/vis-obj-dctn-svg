@@ -1,0 +1,7 @@
+pytest
+pyyaml
+numpy
+Pillow
+trimesh
+onnxruntime
+opencv-python-headless

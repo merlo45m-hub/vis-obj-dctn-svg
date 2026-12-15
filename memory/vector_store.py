@@ -191,7 +191,7 @@ class VectorMemory:
         entry_id = str(uuid.uuid4())
         embedding = self.embedder.encode([content])[0].tolist()
 
-        meta = metadata or {}
+        meta = dict(metadata) if metadata else {}
         meta["timestamp"] = __import__("time").time()
 
         self.collection.add(
@@ -252,7 +252,7 @@ class MockVectorMemory:
     def add(self, content: str, metadata: Optional[Dict] = None) -> str:
         self.counter += 1
         entry_id = f"mock_{self.counter}"
-        meta = metadata or {}
+        meta = dict(metadata) if metadata else {}
         meta["timestamp"] = __import__("time").time()
         self.entries.append({
             "id": entry_id,
